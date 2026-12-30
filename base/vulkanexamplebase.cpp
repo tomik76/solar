@@ -659,25 +659,29 @@ void VulkanExampleBase::updateOverlay()
 	io.MouseDown[2] = mouseState.buttons.middle && ui.visible;
 
 	ImGui::NewFrame();
-	ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 0);
-	ImGui::SetNextWindowPos(ImVec2(10 * ui.scale, 10 * ui.scale));
-	ImGui::SetNextWindowSize(ImVec2(0, 0), ImGuiSetCond_FirstUseEver);
-	ImGui::Begin("Vulkan Example", nullptr, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove);
-	ImGui::TextUnformatted(title.c_str());
-	ImGui::TextUnformatted(deviceProperties.deviceName);
-	ImGui::Text("Shading language: %s", shaderDir.c_str());
-	ImGui::Text("%.2f ms/frame (%.1d fps)", (1000.0f / lastFPS), lastFPS);
+	if (drawBaseDebugWindow) {
+		ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 0);
+		ImGui::SetNextWindowPos(ImVec2(10 * ui.scale, 10 * ui.scale));
+		ImGui::SetNextWindowSize(ImVec2(0, 0), ImGuiSetCond_FirstUseEver);
+		ImGui::Begin("Vulkan Example", nullptr, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove);
+		ImGui::TextUnformatted(title.c_str());
+		ImGui::TextUnformatted(deviceProperties.deviceName);
+		ImGui::Text("Shading language: %s", shaderDir.c_str());
+		ImGui::Text("%.2f ms/frame (%.1d fps)", (1000.0f / lastFPS), lastFPS);
 #if defined(VK_USE_PLATFORM_ANDROID_KHR)
-	ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(0.0f, 5.0f * ui.scale));
+		ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(0.0f, 5.0f * ui.scale));
 #endif
-	ImGui::PushItemWidth(110.0f * ui.scale);
-	OnUpdateUIOverlay(&ui);
-	ImGui::PopItemWidth();
+		ImGui::PushItemWidth(110.0f * ui.scale);
+		OnUpdateUIOverlay(&ui);
+		ImGui::PopItemWidth();
 #if defined(VK_USE_PLATFORM_ANDROID_KHR)
-	ImGui::PopStyleVar();
+		ImGui::PopStyleVar();
 #endif
-	ImGui::End();
-	ImGui::PopStyleVar();
+		ImGui::End();
+		ImGui::PopStyleVar();
+	} else {
+		OnUpdateUIOverlay(&ui);
+	}
 	ImGui::Render();
 
 	ui.update(currentBuffer);
@@ -1290,9 +1294,6 @@ void VulkanExampleBase::handleMessages(HWND hWnd, UINT uMsg, WPARAM wParam, LPAR
 			case KEY_P:
 				paused = !paused;
 				break;
-			case KEY_F1:
-				ui.visible = !ui.visible;
-				break;
 			case KEY_F2:
 				if (camera.type == Camera::CameraType::lookat) {
 					camera.type = Camera::CameraType::firstperson;
@@ -1301,7 +1302,6 @@ void VulkanExampleBase::handleMessages(HWND hWnd, UINT uMsg, WPARAM wParam, LPAR
 				}
 				break;
 			case KEY_ESCAPE:
-				PostQuitMessage(0);
 				break;
 			}
 		}
@@ -2685,11 +2685,7 @@ void VulkanExampleBase::handleEvent(const xcb_generic_event_t *event)
 			case KEY_P:
 				if (!wasDown) paused = !paused;
 				break;
-			case KEY_F1:
-				if (!wasDown) ui.visible = !ui.visible;
-				break;
 			case KEY_ESCAPE:
-				quit = true;
 				break;
 		}
 		if (!wasDown) {
@@ -2718,7 +2714,6 @@ void VulkanExampleBase::handleEvent(const xcb_generic_event_t *event)
 				camera.keys.right = false;
 				break;
 			case KEY_ESCAPE:
-				quit = true;
 				break;
 		}
 		keyReleased(keyEvent->detail);

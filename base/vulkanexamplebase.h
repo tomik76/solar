@@ -158,6 +158,7 @@ protected:
 public:
 	bool prepared = false;
 	bool resized = false;
+	bool drawBaseDebugWindow = false;
 	uint32_t width = 1280;
 	uint32_t height = 720;
 

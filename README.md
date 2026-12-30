@@ -1,1 +1,1 @@
-# frankenstein
+# solar
