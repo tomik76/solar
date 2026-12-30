@@ -1,0 +1,75 @@
+name: Build Solar System Explorer
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            artifact: solarsystem-windows
+          - os: ubuntu-latest
+            artifact: solarsystem-linux
+
+    runs-on: ${{ matrix.os }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Vulkan SDK (Windows)
+        if: runner.os == 'Windows'
+        uses: humbletim/install-vulkan-sdk@v1.2.1
+        with:
+          cache: true
+
+      - name: Install dependencies (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libvulkan-dev \
+            glslang-tools \
+            pkg-config \
+            libxcb1-dev \
+            libxcb-keysyms1-dev \
+            libxcb-util0-dev \
+            libxcb-randr0-dev \
+            libx11-xcb-dev \
+            libxcb-ewmh-dev \
+            libxcb-icccm4-dev \
+            libxcb-cursor-dev
+
+      - name: Configure
+        run: cmake -B build -DCMAKE_BUILD_TYPE=Release
+
+      - name: Build
+        run: cmake --build build --config Release --target solarsystem --parallel
+
+      - name: Package artifact (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist/shaders | Out-Null
+          Copy-Item build/solarsystem.exe dist/
+          Copy-Item -Recurse build/shaders/spv dist/shaders/spv
+          Copy-Item -Recurse build/assets dist/assets
+
+      - name: Package artifact (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          mkdir -p dist/shaders
+          cp build/solarsystem dist/
+          cp -r build/shaders/spv dist/shaders/spv
+          cp -r build/assets dist/assets
+
+      - name: Upload Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: dist/
