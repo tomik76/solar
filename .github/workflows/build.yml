@@ -55,17 +55,19 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          New-Item -ItemType Directory -Force -Path dist/shaders | Out-Null
+          if (Test-Path dist) { Remove-Item -Recurse -Force dist }
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
           Copy-Item build/solarsystem.exe dist/
-          Copy-Item -Recurse build/shaders/spv dist/shaders/spv
+          Copy-Item -Recurse build/shaders dist/shaders
           Copy-Item -Recurse build/assets dist/assets
 
       - name: Package artifact (Linux)
         if: runner.os == 'Linux'
         run: |
-          mkdir -p dist/shaders
+          rm -rf dist
+          mkdir -p dist
           cp build/solarsystem dist/
-          cp -r build/shaders/spv dist/shaders/spv
+          cp -r build/shaders dist/shaders
           cp -r build/assets dist/assets
 
       - name: Upload Artifact
