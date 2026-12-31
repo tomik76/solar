@@ -1091,7 +1091,15 @@ void SolarSystemApp::drawContactShadow(VkCommandBuffer cmd, const glm::vec3& pos
 
 void SolarSystemApp::drawAstronaut(VkCommandBuffer cmd, const solar::Unit& u) {
     float bob = u.moving ? std::abs(std::sin(u.walkPhase)) * 0.06f : 0.0f;
-    glm::mat4 root = glm::rotate(glm::translate(glm::mat4(1.0f), u.pos), u.yaw, glm::vec3(0.0f, 1.0f, 0.0f));
+  glm::vec3 n = game.sampleTerrainNormal(u.pos.x, u.pos.z, game.tacticalBody);
+    glm::vec3 fwdFlat(-std::sin(u.yaw), 0.0f, -std::cos(u.yaw));
+    glm::vec3 rgt = glm::normalize(glm::cross(fwdFlat, n));
+    glm::vec3 fwd = glm::normalize(glm::cross(n, rgt));
+    glm::mat4 root(1.0f);
+    root[0] = glm::vec4(rgt, 0.0f);
+    root[1] = glm::vec4(n, 0.0f);
+    root[2] = glm::vec4(-fwd, 0.0f);
+    root[3] = glm::vec4(u.pos + n * 0.02f, 1.0f);
     glm::vec4 suitWhite(0.86f, 0.90f, 0.95f, 1.0f), accentBlue(0.14f, 0.50f, 0.86f, 1.0f), darkJoint(0.22f, 0.26f, 0.32f, 1.0f);
     glm::vec4 matSuit(-1.0f, 1.0f, 0.42f, 0.0f), matGlow(-1.0f, 1.0f, 0.15f, 1.0f);
     float swing = u.moving ? std::sin(u.walkPhase) * 0.32f : 0.0f;

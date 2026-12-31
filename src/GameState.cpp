@@ -55,8 +55,10 @@ float craterProfile(float d, float r, float depth) {
     return depth * 0.34f * rim * rim;
 }
 
+// Fixed: properly supports reversed ranges (e0 > e1) without creating vertical 1mm cliffs!
 float smoothstepf(float e0, float e1, float x) {
-    float t = std::clamp((x - e0) / std::max(e1 - e0, 1e-6f), 0.0f, 1.0f);
+    if (std::abs(e1 - e0) < 1e-6f) return (x >= e1) ? 1.0f : 0.0f;
+    float t = std::clamp((x - e0) / (e1 - e0), 0.0f, 1.0f);
     return t * t * (3.0f - 2.0f * t);
 }
 
@@ -64,6 +66,19 @@ float wrapAngle(float a) {
     while (a > glm::pi<float>()) a -= glm::two_pi<float>();
     while (a < -glm::pi<float>()) a += glm::two_pi<float>();
     return a;
+}
+
+bool canStepTo(const GameState& gs, const glm::vec3& curPos, float nx, float nz, bool isRover) {
+    if (gs.isHazardWaterOrLava(nx, nz, gs.tacticalBody)) return false;
+    float minNy = isRover ? 0.80f : 0.68f; // Rover ~36 deg max, Astronaut ~47 deg max
+    glm::vec3 curN = gs.sampleTerrainNormal(curPos.x, curPos.z, gs.tacticalBody);
+    glm::vec3 dstN = gs.sampleTerrainNormal(nx, nz, gs.tacticalBody);
+    if (dstN.y < minNy && dstN.y <= curN.y) return false;
+    float newY = gs.sampleTerrainHeight(nx, nz, gs.tacticalBody);
+    float dH = std::max(glm::length(glm::vec2(nx - curPos.x, nz - curPos.z)), 1e-4f);
+    float maxRise = isRover ? 0.78f : 1.08f;
+    if ((newY - curPos.y) / dH > maxRise) return false;
+    return true;
 }
 
 } // namespace
@@ -158,105 +173,90 @@ void GameState::initSolarSystem() {
         return b;
     };
 
-    // 0: Sol
     bodies.push_back(makeB(
         "Sol", "G2V Yellow Dwarf", "System gravitational & thermal center.",
         -1, 0.0f, 0.0f, 0.0f, 0.0f, 0.01f, 2.25f,
         { 1.0f, 0.80f, 0.25f }, { 0.8f, 0.6f, 0.2f }, { 0.02f, 0.02f, 0.03f }, { 0.08f, 0.05f, 0.02f }, { 1.0f, 0.66f, 0.22f },
         { 0.0f, 1.0f, 0.0f }, 0, 22, false, false, false, false, 0, 0, {}, 0, 0, 0, BodyState::Scanned));
 
-    // 1: Mercury (0.39 AU)
     bodies.push_back(makeB(
         "Mercury", "Discovery Rupes Lobate Scarp", "Giant 2 km-scale thrust-fault cliff under a blistering 6.6x solar glare.",
         -1, 4.6f, 0.34f, 0.4f, 0.04f, 0.39f, 0.34f,
         { 0.66f, 0.63f, 0.59f }, { 0.46f, 0.43f, 0.40f }, { 0.005f, 0.005f, 0.01f }, { 0.06f, 0.05f, 0.05f }, { 0.72f, 0.68f, 0.62f },
         { 0.86f, 0.38f, 0.24f }, 1, 22, false, false, true, false, 0, 0, {}, 25, 40, 45));
 
-    // 2: Venus (0.72 AU)
     bodies.push_back(makeB(
         "Venus", "HAVOC Aerostat Cloud-City", "Suspended 55 km balloon station drifting in sulfuric clouds & lightning.",
         -1, 6.8f, 0.25f, 1.9f, 0.02f, 0.72f, 0.54f,
         { 0.90f, 0.70f, 0.36f }, { 0.22f, 0.24f, 0.29f }, { 0.40f, 0.22f, 0.07f }, { 0.84f, 0.54f, 0.20f }, { 1.0f, 0.78f, 0.36f },
         { 0.42f, 0.68f, 0.58f }, 2, 23, true, true, true, false, 0, 0, {}, 35, 25, 50));
 
-    // 3: Earth (1.00 AU — Launch Hub only)
     bodies.push_back(makeB(
         "Earth", "Homeworld Launch Hub", "Mission Control & orbital deep-space staging hub (non-surface target).",
         -1, 9.6f, 0.19f, 3.2f, 0.0f, 1.00f, 0.60f,
         { 0.24f, 0.56f, 0.88f }, { 0.26f, 0.46f, 0.28f }, { 0.10f, 0.28f, 0.62f }, { 0.58f, 0.76f, 0.90f }, { 0.32f, 0.68f, 1.0f },
         { 0.52f, 0.66f, 0.54f }, 3, 16, false, false, false, false, 0, 0, {}, 0, 0, 0, BodyState::Outpost));
 
-    // 4: Moon (1.00 AU)
     bodies.push_back(makeB(
         "Moon", "Marius Hills Lava Tube", "Collapsed basalt skylight opening into a shadowed lunar lava tube cave.",
         3, 1.30f, 0.82f, 0.8f, 0.08f, 1.00f, 0.19f,
         { 0.76f, 0.77f, 0.80f }, { 0.52f, 0.53f, 0.56f }, { 0.004f, 0.006f, 0.014f }, { 0.025f, 0.032f, 0.055f }, { 0.72f, 0.76f, 0.84f },
-        { 0.72f, 0.46f, 0.45f }, 4, 15, false, false, true, false, 0, 0, {}, 20, 20, 30));
+        { 0.58f, 0.52f, 0.64f }, 4, 15, false, false, true, false, 0, 0, {}, 20, 20, 30));
 
-    // 5: Mars (1.52 AU)
     bodies.push_back(makeB(
         "Mars", "Valles Marineris & Olympus Mons", "Multi-tiered tectonic rift canyon beneath the shield flank of Olympus Mons.",
         -1, 12.8f, 0.15f, 4.4f, 0.02f, 1.52f, 0.48f,
         { 0.84f, 0.38f, 0.22f }, { 0.68f, 0.30f, 0.16f }, { 0.30f, 0.14f, 0.09f }, { 0.76f, 0.44f, 0.29f }, { 0.94f, 0.52f, 0.32f },
         { 0.62f, 0.48f, 0.58f }, 5, 16, false, false, true, false, 0, 0, {}, 35, 30, 40));
 
-    // 6: Jupiter (5.20 AU)
     bodies.push_back(makeB(
         "Jupiter", "Upper-Atmosphere Skimmer", "Floating probe deck above turbulent ammonia jet-streams.",
         -1, 20.2f, 0.09f, 0.9f, 0.01f, 5.20f, 1.40f,
         { 0.84f, 0.68f, 0.48f }, { 0.22f, 0.25f, 0.30f }, { 0.32f, 0.20f, 0.12f }, { 0.78f, 0.58f, 0.38f }, { 0.95f, 0.78f, 0.56f },
         { 0.62f, 0.48f, 0.62f }, 6, 23, true, false, true, false, 0, 0, {}, 35, 30, 55));
 
-    // 7: Io (5.20 AU)
     bodies.push_back(makeB(
         "Io", "Loki Patera Lava Calderas", "Molten silicate magma lakes boiling inside fractured sulfur calderas.",
         6, 2.15f, 0.70f, 2.2f, 0.05f, 5.20f, 0.23f,
         { 0.92f, 0.82f, 0.28f }, { 0.76f, 0.58f, 0.20f }, { 0.10f, 0.05f, 0.02f }, { 0.34f, 0.18f, 0.07f }, { 0.98f, 0.62f, 0.24f },
         { 0.75f, 0.44f, 0.46f }, 7, 18, false, false, true, false, 0, 0, {}, 35, 45, 45));
 
-    // 8: Europa (5.20 AU)
     bodies.push_back(makeB(
         "Europa", "Conamara Chaos & Cryo-Geysers", "Erupting 200 km-scale cryo-plumes above chaos ice blocks under Jupiter.",
         6, 3.05f, 0.48f, 4.9f, 0.04f, 5.20f, 0.25f,
         { 0.78f, 0.88f, 0.96f }, { 0.78f, 0.88f, 0.94f }, { 0.01f, 0.03f, 0.09f }, { 0.22f, 0.36f, 0.52f }, { 0.62f, 0.86f, 1.0f },
         { 0.48f, 0.55f, 0.66f }, 8, 17, false, false, true, false, 0, 0, {}, 45, 25, 50));
 
-    // 9: Saturn (9.54 AU)
     bodies.push_back(makeB(
         "Saturn", "Ring-Grazing Sky Platform", "Orbital skimmer platform overlooking Cassini-banded ice rings.",
         -1, 27.8f, 0.065f, 2.6f, 0.02f, 9.54f, 1.18f,
         { 0.88f, 0.80f, 0.56f }, { 0.20f, 0.24f, 0.29f }, { 0.24f, 0.20f, 0.14f }, { 0.68f, 0.58f, 0.40f }, { 0.96f, 0.86f, 0.62f },
         { 0.55f, 0.50f, 0.66f }, 9, 23, true, false, true, true, 1.48f, 2.55f, { 0.86f, 0.78f, 0.60f }, 40, 35, 60));
 
-    // 10: Titan (9.54 AU)
     bodies.push_back(makeB(
         "Titan", "Kraken Mare Hydrocarbon Sea", "Dense orange nitrogen smog overlooking liquid methane/ethane bays.",
         9, 3.85f, 0.36f, 1.1f, 0.03f, 9.54f, 0.30f,
         { 0.86f, 0.58f, 0.22f }, { 0.44f, 0.30f, 0.16f }, { 0.36f, 0.20f, 0.06f }, { 0.76f, 0.46f, 0.16f }, { 0.96f, 0.66f, 0.24f },
         { 0.48f, 0.58f, 0.62f }, 10, 19, false, false, true, false, 0, 0, {}, 55, 35, 55));
 
-    // 11: Uranus (19.2 AU)
     bodies.push_back(makeB(
         "Uranus", "Ice-Giant Skimmer Deck", "Tilted cyan ice giant with delicate pale rings.",
         -1, 34.8f, 0.045f, 5.1f, 0.03f, 19.20f, 0.82f,
         { 0.54f, 0.84f, 0.88f }, { 0.18f, 0.24f, 0.30f }, { 0.08f, 0.22f, 0.28f }, { 0.36f, 0.68f, 0.74f }, { 0.54f, 0.90f, 0.96f },
         { 0.44f, 0.56f, 0.70f }, 11, 23, true, false, true, true, 1.12f, 1.46f, { 0.64f, 0.84f, 0.88f }, 45, 30, 60));
 
-    // 12: Neptune (30.1 AU)
     bodies.push_back(makeB(
         "Neptune", "Supersonic Storm Deck", "Deep azure storm world at the outer planetary rim.",
         -1, 40.4f, 0.035f, 1.3f, 0.02f, 30.06f, 0.78f,
         { 0.24f, 0.44f, 0.90f }, { 0.16f, 0.22f, 0.30f }, { 0.04f, 0.10f, 0.28f }, { 0.24f, 0.42f, 0.76f }, { 0.34f, 0.58f, 1.0f },
         { 0.48f, 0.52f, 0.70f }, 12, 23, true, false, true, false, 0, 0, {}, 50, 35, 65));
 
-    // 13: Pluto (39.5 AU)
     bodies.push_back(makeB(
         "Pluto", "Sputnik Planitia & Norgay Montes", "Convective nitrogen frost polygons meeting towering New Horizons water-ice peaks.",
         -1, 45.8f, 0.026f, 3.8f, 0.14f, 39.50f, 0.29f,
         { 0.76f, 0.68f, 0.60f }, { 0.76f, 0.72f, 0.68f }, { 0.008f, 0.020f, 0.055f }, { 0.12f, 0.18f, 0.28f }, { 0.58f, 0.78f, 0.98f },
         { 0.68f, 0.38f, 0.62f }, 13, 20, false, false, true, false, 0, 0, {}, 65, 45, 70));
 
-    // 14: Charon (39.5 AU)
     bodies.push_back(makeB(
         "Charon", "Serenity Chasma (Great Chasm)", "Colossal stepped tectonic graben rift slicing icy crust beneath Pluto.",
         13, 1.05f, 0.54f, 0.4f, 0.05f, 39.50f, 0.15f,
@@ -293,7 +293,6 @@ float GameState::sampleTerrainHeight(float x, float z, int bodyIdx) const {
     if (bodyIdx == 4) {
         float h = fbm2(x * 0.025f, z * 0.025f, seed) * 2.8f + fbm2(x * 0.08f, z * 0.08f, seed + 5.1f) * 0.8f;
         h *= 0.25f + 0.75f * spawnFlat;
-        // Recessed basalt floor inside the Lava Tube corridor (x ~ -10, z in [-24 .. +4])
         float tubeFloor = 1.0f - smoothstepf(4.8f, 11.0f, glm::length(glm::vec2(x + 10.0f, (z + 8.0f) * 0.45f)));
         h = glm::mix(h, -1.1f, tubeFloor * 0.90f);
         for (int i = 0; i < 8; ++i) {
@@ -315,14 +314,11 @@ float GameState::sampleTerrainHeight(float x, float z, int bodyIdx) const {
         float n = fbm2(x * 0.024f, z * 0.024f, seed) * 2.8f + fbm2(x * 0.075f, z * 0.075f, seed + 9.0f) * 0.9f;
         float axis = z + 9.0f - 0.25f * x + fbm2(x * 0.022f, z * 0.022f, 88.0f) * 5.2f;
         float ad = std::abs(axis);
-        // Wide asymmetric stepped rift (flat floor ~14m wide, stepped terraces out to 24m)
-        float floorCut = 1.0f - smoothstepf(6.5f, 12.5f, ad);
-        float benchCut = 1.0f - smoothstepf(12.5f, 19.5f, ad);
-        float stepDrop = -6.0f * floorCut - 3.6f * benchCut;
-        // Access ramp on east side (x ~ 16, z ~ -4)
-        float ramp = 1.0f - smoothstepf(4.0f, 14.0f, glm::length(glm::vec2(x - 16.0f, z + 5.0f)));
-        stepDrop *= (1.0f - ramp * 0.42f);
-        // Massive Olympus Mons basalt flank rising across northern horizon (z < -30)
+        float floorCut = 1.0f - smoothstepf(6.5f, 13.5f, ad);
+        float benchCut = 1.0f - smoothstepf(13.5f, 22.0f, ad);
+        float stepDrop = -5.8f * floorCut - 3.4f * benchCut;
+        float ramp = 1.0f - smoothstepf(4.0f, 15.0f, glm::length(glm::vec2(x - 16.0f, z + 5.0f)));
+        stepDrop *= (1.0f - ramp * 0.48f);
         float olympus = smoothstepf(-24.0f, -95.0f, z - x * 0.2f) * 34.0f;
         float h = n * (0.30f + 0.70f * spawnFlat) * (1.0f - benchCut * 0.55f) + stepDrop + olympus;
         float rimT = std::clamp((r - 56.0f) / 56.0f, 0.0f, 1.0f);
@@ -334,7 +330,7 @@ float GameState::sampleTerrainHeight(float x, float z, int bodyIdx) const {
     if (bodyIdx == 7) {
         float n = fbm2(x * 0.028f, z * 0.028f, seed) * 2.6f + fbm2(x * 0.08f, z * 0.08f, seed + 4.0f) * 0.75f;
         float dCal = glm::length(glm::vec2(x - 8.0f, z + 9.0f));
-        float calProfile = craterProfile(dCal, 14.5f, 3.4f); // Floor sinks down to -2.2 below lava y = -1.35
+        float calProfile = craterProfile(dCal, 14.5f, 3.4f);
         float rimT = std::clamp((r - 48.0f) / 52.0f, 0.0f, 1.0f);
         return n * (0.30f + 0.70f * spawnFlat) + calProfile + rimT * rimT * (14.0f * std::abs(fbm2(x * 0.04f, z * 0.04f, 77.0f)) + 5.0f);
     }
@@ -342,51 +338,45 @@ float GameState::sampleTerrainHeight(float x, float z, int bodyIdx) const {
     // --- 8: EUROPA (Conamara Chaos Ice Plates & Front Cryo-Geyser Crater) ---
     if (bodyIdx == 8) {
         float n = fbm2(x * 0.028f, z * 0.028f, seed) * 2.4f + fbm2(x * 0.08f, z * 0.08f, seed + 7.0f) * 0.7f;
-        // Prominent cryo-geyser basin right in front of landing view at (-2, -8)
         float dGey = glm::length(glm::vec2(x + 2.0f, z + 8.0f));
         float geyserCrater = craterProfile(dGey, 6.5f, 1.6f);
         float rimT = std::clamp((r - 48.0f) / 54.0f, 0.0f, 1.0f);
         return n * (0.28f + 0.72f * spawnFlat) + geyserCrater + rimT * rimT * (13.0f * std::abs(fbm2(x * 0.035f, z * 0.035f, 117.0f)) + 5.0f);
     }
 
-    // --- 10: TITAN (Natural gently sloping dry hydrocarbon beach into Kraken Mare!) ---
+    // --- 10: TITAN (Wide gentle beach opening onto a vast Kraken Mare sea!) ---
     if (bodyIdx == 10) {
-        float n = fbm2(x * 0.026f, z * 0.026f, seed) * 2.2f + fbm2(x * 0.075f, z * 0.075f, seed + 12.0f) * 0.65f;
-        float coastLine = z + std::sin(x * 0.09f) * 4.5f + std::cos(x * 0.045f) * 3.0f;
-        float shoreSlope = smoothstepf(9.0f, -15.0f, coastLine);
-        float baseH = 2.5f * (1.0f - shoreSlope) - 4.4f * shoreSlope;
-        float islandD = glm::length(glm::vec2(x + 14.0f, z + 18.0f));
-        float island = std::exp(-islandD * islandD / 44.0f) * 4.2f;
-        float h = baseH + n * (0.40f + 0.60f * spawnFlat) + island;
-        // Soft smooth blend keeping landing zone (z > 10) dry without any sharp curb wall!
-        float safeDry = smoothstepf(3.0f, 11.0f, z);
-        return glm::mix(h, std::max(h, 1.35f), safeDry);
+        float n = fbm2(x * 0.024f, z * 0.024f, seed) * 2.0f + fbm2(x * 0.07f, z * 0.07f, seed + 12.0f) * 0.55f;
+        float coastLine = z + std::sin(x * 0.06f) * 5.5f + std::cos(x * 0.032f) * 4.0f;
+        float shoreSlope = smoothstepf(12.0f, -14.0f, coastLine);
+        float baseH = 2.6f * (1.0f - shoreSlope) - 4.8f * shoreSlope;
+        float islandD = glm::length(glm::vec2(x + 15.0f, z + 24.0f));
+        float island = std::exp(-islandD * islandD / 55.0f) * 4.6f;
+        float h = baseH + n * (0.35f + 0.65f * spawnFlat) + island;
+        float safeDry = smoothstepf(4.0f, 12.0f, z);
+        return glm::mix(h, std::max(h, 1.4f), safeDry);
     }
 
-    // --- 13: PLUTO (Mirror-Flat Sputnik Planitia Nitrogen Ice + Towering Norgay Montes Peaks!) ---
+    // --- 13: PLUTO (Smooth Sputnik Planitia Nitrogen Ice + Towering Norgay Montes Peaks!) ---
     if (bodyIdx == 13) {
-        float edge = x + fbm2(x * 0.04f, z * 0.04f, 133.0f) * 4.5f;
-        float mtnMask = smoothstepf(2.0f, 11.0f, edge);
-        float sputnik = -0.35f + fbm2(x * 0.05f, z * 0.05f, seed) * 0.22f;
+        float edge = x + fbm2(x * 0.04f, z * 0.04f, 133.0f) * 5.5f;
+        float mtnMask = smoothstepf(0.0f, 18.0f, edge);
+        float sputnik = -0.35f + fbm2(x * 0.04f, z * 0.04f, seed) * 0.20f;
         float ridge1 = 1.0f - std::abs(fbm2(x * 0.055f, z * 0.055f, seed + 21.0f) * 2.0f);
-        float ridge2 = std::abs(fbm2(x * 0.12f, z * 0.12f, seed + 44.0f));
-        float peaks = (ridge1 * ridge1 * 16.0f + ridge2 * 7.0f) * (0.45f + 0.55f * smoothstepf(10.0f, 45.0f, edge));
+        float ridge2 = std::abs(fbm2(x * 0.11f, z * 0.11f, seed + 44.0f));
+        float peaks = (ridge1 * ridge1 * 16.0f + ridge2 * 7.0f) * (0.45f + 0.55f * smoothstepf(8.0f, 45.0f, edge));
         return glm::mix(sputnik, sputnik + peaks, mtnMask);
     }
 
-    // --- 14: CHARON (Massive Stepped Tectonic Rift — Real Serenity Chasma, NOT a small ditch!) ---
+    // --- 14: CHARON (Massive Stepped Tectonic Rift — Serenity Chasma!) ---
     if (bodyIdx == 14) {
         float n = fbm2(x * 0.025f, z * 0.025f, seed) * 2.4f + fbm2(x * 0.08f, z * 0.08f, seed + 7.0f) * 0.8f;
-        // Asymmetric colossal graben: z from +3 down through stepped fault benches to floor at z = -12..-24, rising steep far wall z < -28!
         float zShift = z + fbm2(x * 0.022f, z * 0.022f, 219.0f) * 3.8f;
-        // South plateau (landing overlook at z > +4): height ~ +6.5m
-        // First fault scarp drop (+4 -> -2), intermediate fault terrace (-2 -> -8), deep rift floor (-8 -> -24), steep north wall (-24 -> -36)
-        float southTerrace = smoothstepf(5.0f, -1.5f, zShift) * -7.5f;
-        float mainFloor    = smoothstepf(-5.0f, -11.5f, zShift) * -8.5f;
-        float northWall    = smoothstepf(-24.0f, -35.0f, zShift) * 21.0f;
+        float southTerrace = smoothstepf(6.0f, -2.5f, zShift) * -7.5f;
+        float mainFloor    = smoothstepf(-5.5f, -13.5f, zShift) * -8.5f;
+        float northWall    = smoothstepf(-24.0f, -38.0f, zShift) * 21.0f;
         float graben = 6.5f + southTerrace + mainFloor + northWall;
-        // Western fault ramp descending cleanly so rover & astronauts can drive all the way to the canyon floor!
-        float ramp = 1.0f - smoothstepf(4.0f, 13.0f, glm::length(glm::vec2(x + 15.0f, zShift + 4.0f)));
+        float ramp = 1.0f - smoothstepf(4.0f, 15.0f, glm::length(glm::vec2(x + 15.0f, zShift + 4.0f)));
         graben = glm::mix(graben, -3.5f, ramp * 0.45f);
         float h = graben + n * (0.28f + 0.72f * spawnFlat);
         float rimT = std::clamp((r - 58.0f) / 52.0f, 0.0f, 1.0f);
@@ -396,7 +386,7 @@ float GameState::sampleTerrainHeight(float x, float z, int bodyIdx) const {
     // --- 1: MERCURY (Discovery Rupes Lobate Thrust Scarp + Heavy Craters) ---
     float h = fbm2(x * 0.024f, z * 0.024f, seed) * 3.6f + fbm2(x * 0.072f, z * 0.072f, seed + 19.1f) * 1.4f;
     h *= 0.25f + 0.75f * spawnFlat;
-    h += smoothstepf(-1.0f, -11.0f, z + x * 0.22f) * 9.2f; // Towering 9m lobate thrust scarp!
+    h += smoothstepf(-1.0f, -12.0f, z + x * 0.22f) * 9.2f;
     for (int i = 0; i < 9; ++i) {
         float fi = static_cast<float>(i);
         float cx = (hash21(fi, 1.7f, seed) - 0.5f) * 135.0f;
@@ -419,12 +409,8 @@ glm::vec3 GameState::sampleTerrainNormal(float x, float z, int bodyIdx) const {
 }
 
 bool GameState::isHazardWaterOrLava(float x, float z, int bodyIdx) const {
-    if (bodyIdx == 10) {
-        return sampleTerrainHeight(x, z, bodyIdx) < -0.50f; // Deep Titan Kraken Mare liquid methane!
-    }
-    if (bodyIdx == 7) {
-        return sampleTerrainHeight(x, z, bodyIdx) < -1.15f; // Molten Io lava lake!
-    }
+    if (bodyIdx == 10) return sampleTerrainHeight(x, z, bodyIdx) < -0.50f;
+    if (bodyIdx == 7)  return sampleTerrainHeight(x, z, bodyIdx) < -1.15f;
     return false;
 }
 
@@ -462,10 +448,7 @@ bool GameState::intersectRayTerrain(const Ray& ray, int bodyIdx, glm::vec3& outH
 void GameState::updateBodyPositions() {
     for (size_t i = 0; i < bodies.size(); ++i) {
         auto& b = bodies[i];
-        if (b.isSun) {
-            b.worldPos = glm::vec3(0.0f);
-            continue;
-        }
+        if (b.isSun) { b.worldPos = glm::vec3(0.0f); continue; }
         glm::vec3 parentPos(0.0f);
         if (b.parentIndex >= 0 && b.parentIndex < static_cast<int>(bodies.size())) {
             parentPos = bodies[b.parentIndex].worldPos;
@@ -559,10 +542,7 @@ int GameState::nearestOutpostTo(int targetIdx) const {
     for (int i = 0; i < static_cast<int>(bodies.size()); ++i) {
         if (bodies[i].state == BodyState::Outpost) {
             float d = glm::length(bodies[i].worldPos - bodies[targetIdx].worldPos);
-            if (d < bestDist) {
-                bestDist = d;
-                best = i;
-            }
+            if (d < bestDist) { bestDist = d; best = i; }
         }
     }
     return best;
@@ -577,10 +557,7 @@ int GameState::fuelCostTo(int targetIdx) const {
 }
 
 bool GameState::dispatchShip(int targetIdx) {
-    if (ship.active) {
-        lastLog = "Exploration Ship already in transit.";
-        return false;
-    }
+    if (ship.active) { lastLog = "Exploration Ship already in transit."; return false; }
     if (targetIdx < 0 || targetIdx >= static_cast<int>(bodies.size()) || !bodies[targetIdx].landable) {
         lastLog = (targetIdx == 3)
             ? "Earth is your Homeworld Launch Hub — select another world to explore!"
@@ -588,10 +565,7 @@ bool GameState::dispatchShip(int targetIdx) {
         return false;
     }
     int cost = fuelCostTo(targetIdx);
-    if (fuel < cost) {
-        lastLog = "Insufficient Fuel! Wait for outposts or press Refuel +40.";
-        return false;
-    }
+    if (fuel < cost) { lastLog = "Insufficient Fuel! Wait for outposts or press Refuel +40."; return false; }
     int from = nearestOutpostTo(targetIdx);
     fuel -= cost;
     ship.active = true;
@@ -620,7 +594,6 @@ void GameState::onShipArrived() {
         std::ostringstream oss;
         oss << "Scanned " << b.name << "! +" << b.scanRewardSci << " Sci, +" << b.scanRewardMin << " Min.";
         lastLog = oss.str();
-
         std::uniform_real_distribution<float> chance(0.0f, 1.0f);
         if (b.landable && chance(rng) < 0.28f) {
             b.hasSignal = true;
@@ -636,10 +609,7 @@ bool GameState::buildOutpost(int bodyIdx) {
     if (bodyIdx < 0 || bodyIdx >= static_cast<int>(bodies.size())) return false;
     auto& b = bodies[bodyIdx];
     if (!b.landable || b.state != BodyState::Scanned) return false;
-    if (minerals < b.outpostCostMin) {
-        lastLog = "Not enough Minerals to build outpost on " + b.name + ".";
-        return false;
-    }
+    if (minerals < b.outpostCostMin) { lastLog = "Not enough Minerals to build outpost on " + b.name + "."; return false; }
     minerals -= b.outpostCostMin;
     b.state = BodyState::Outpost;
     fuel += 15;
@@ -648,20 +618,14 @@ bool GameState::buildOutpost(int bodyIdx) {
 }
 
 void GameState::triggerSignalEncounter(int bodyIdx) {
-    if (bodyIdx < 0 || bodyIdx >= static_cast<int>(bodies.size()) || !bodies[bodyIdx].landable) {
-        bodyIdx = 4;
-    }
+    if (bodyIdx < 0 || bodyIdx >= static_cast<int>(bodies.size()) || !bodies[bodyIdx].landable) bodyIdx = 4;
     bodies[bodyIdx].hasSignal = true;
-    if (bodies[bodyIdx].state == BodyState::Unexplored) {
-        bodies[bodyIdx].state = BodyState::Scanned;
-    }
+    if (bodies[bodyIdx].state == BodyState::Unexplored) bodies[bodyIdx].state = BodyState::Scanned;
     launchTactical(bodyIdx, true);
 }
 
 void GameState::launchTactical(int bodyIdx, bool withConflict) {
-    if (bodyIdx < 0 || bodyIdx >= static_cast<int>(bodies.size()) || !bodies[bodyIdx].landable) {
-        bodyIdx = 4;
-    }
+    if (bodyIdx < 0 || bodyIdx >= static_cast<int>(bodies.size()) || !bodies[bodyIdx].landable) bodyIdx = 4;
     tacticalBody = bodyIdx;
     terrainDirty = true;
     mode = GameMode::Tactical;
@@ -678,7 +642,6 @@ void GameState::launchTactical(int bodyIdx, bool withConflict) {
     std::uniform_real_distribution<float> yawD(0.0f, glm::two_pi<float>());
     std::uniform_int_distribution<int> varD(0, 2);
 
-    // Friendly expedition team spaced cleanly on dry launch zone
     units.clear();
     const char* names[4] = { "Vanguard-1", "Surveyor-2", "GeoTech-3", "Perseverance-R4" };
     for (int i = 0; i < 4; ++i) {
@@ -698,7 +661,6 @@ void GameState::launchTactical(int bodyIdx, bool withConflict) {
     }
     selectedUnit = 0;
 
-    // World-specific realistic Research Sites (Core Drills, Seismic Tripods, Masts, Kraken Buoy, Outcrops)
     sites.clear();
     auto addSite = [&](int id, const char* lbl, const char* find, SiteKind kind, float sx, float sz, int sci, int min) {
         ResearchSite rs;
@@ -713,59 +675,58 @@ void GameState::launchTactical(int bodyIdx, bool withConflict) {
         sites.push_back(rs);
     };
 
-    if (bodyIdx == 1) { // Mercury Discovery Rupes
+    if (bodyIdx == 1) {
         addSite(0, "Thrust Scarp Core", "Contracting iron core buckled crust by ~2 km.", SiteKind::CoreDrill, -12.0f, 3.0f, 25, 25);
         addSite(1, "Solar Wind Magnetometer", "Weak dipolar magnetosphere compressed by solar wind.", SiteKind::SeismicArray, 11.0f, 5.0f, 25, 15);
         addSite(2, "Polar Shadow Ice Trap", "Water-ice trapped inside permanently shadowed crater wall.", SiteKind::GeoOutcrop, -6.0f, -12.0f, 35, 20);
         addSite(3, "Caloris Ejecta Mast", "Silicate-poor pyroclastic glass beads analyzed.", SiteKind::AtmoMast, 13.0f, -11.0f, 25, 20);
-    } else if (bodyIdx == 2) { // Venus Aerostat
+    } else if (bodyIdx == 2) {
         addSite(0, "H2SO4 Aerosol Sampler", "75% sulfuric acid cloud droplets at 55 km altitude.", SiteKind::AtmoMast, -11.0f, 2.0f, 30, 15);
         addSite(1, "Aerostat Gondola Winch", "Super-rotation wind speed measured at 360 km/h.", SiteKind::SeismicArray, 11.0f, 2.0f, 25, 20);
         addSite(2, "VLF Lightning Sensor", "Electrostatic cloud discharge bursts detected below.", SiteKind::AtmoMast, -8.0f, -11.0f, 35, 20);
         addSite(3, "UV Absorber Probe", "Unknown UV-absorbing sulfur allotropes logged.", SiteKind::CoreDrill, 9.0f, -11.0f, 30, 20);
-    } else if (bodyIdx == 4) { // Moon Marius Hills Lava Tube
+    } else if (bodyIdx == 4) {
         addSite(0, "Lava Tube Roof Core", "Solid mare basalt ceiling 14 m thick — habitat viable.", SiteKind::CoreDrill, -10.0f, -2.0f, 30, 25);
         addSite(1, "Deep Cave Ilmenite Vein", "High-TiO2 basalt seam shielded from cosmic radiation.", SiteKind::GeoOutcrop, -10.0f, -14.0f, 35, 30);
         addSite(2, "Apollo Seismic Geophone", "Shallow moonquake wave speed recorded in regolith.", SiteKind::SeismicArray, 11.0f, 3.0f, 25, 15);
         addSite(3, "Mare Regolith Mast", "Solar-wind implanted He-3 volatiles detected.", SiteKind::AtmoMast, 14.0f, -10.0f, 25, 20);
-    } else if (bodyIdx == 5) { // Mars Valles Marineris & Olympus Mons
+    } else if (bodyIdx == 5) {
         addSite(0, "Valles Canyon Strata", "Hydrated sulfate layers match ancient riverbeds.", SiteKind::GeoOutcrop, -2.0f, -9.0f, 35, 25);
         addSite(1, "Canyon Rim Core Drill", "Perchlorate soil & buried water-ice matrix found.", SiteKind::CoreDrill, 11.0f, 3.0f, 30, 25);
         addSite(2, "Dust Devil Barometer", "610 Pa CO2 pressure drop + red hematite dust.", SiteKind::AtmoMast, -14.0f, 6.0f, 25, 15);
         addSite(3, "Olympus Basalt Seismograph", "Shield volcano flank mantle depth calibrated.", SiteKind::SeismicArray, 12.0f, -16.0f, 35, 25);
-    } else if (bodyIdx == 7) { // Io Loki Patera
+    } else if (bodyIdx == 7) {
         addSite(0, "Patera Sulfur Fumarole", "SO2 frost venting at 1400 K beside silicate magma.", SiteKind::GeoOutcrop, -4.0f, 3.0f, 35, 30);
         addSite(1, "Tidal Flex Seismometer", "Jovian Laplace resonance flexing crust by ~100 m.", SiteKind::SeismicArray, 14.0f, 6.0f, 35, 25);
         addSite(2, "Pele Ash Core Drill", "Magnesium-rich ultramafic komatiite lava confirmed.", SiteKind::CoreDrill, -13.0f, -8.0f, 35, 30);
         addSite(3, "Io Plasma Torus Mast", "Ionized sulfur flux sweeping 1 ton/sec into space.", SiteKind::AtmoMast, -2.0f, -15.0f, 30, 20);
-    } else if (bodyIdx == 8) { // Europa Conamara Chaos
+    } else if (bodyIdx == 8) {
         addSite(0, "Cryo-Geyser Plume Mast", "H2O vapor, NaCl & organic plumes sampled at vent!", SiteKind::AtmoMast, -2.0f, -3.5f, 45, 20);
         addSite(1, "Chaos Ice Core Drill", "Saline brine pockets 12 m beneath fractured crust.", SiteKind::CoreDrill, 12.0f, 4.0f, 40, 25);
         addSite(2, "Ocean Ice-Penetrating Array", "100 km global liquid ocean echo confirmed below!", SiteKind::SeismicArray, -13.0f, 5.0f, 45, 20);
         addSite(3, "Hydrated Salt Ridge", "Irradiated NaCl / MgSO4 reddish lineae analyzed.", SiteKind::GeoOutcrop, 10.0f, -12.0f, 35, 20);
-    } else if (bodyIdx == 10) { // Titan Kraken Mare (shore targets DRY, buoy OFFSHORE in methane sea!)
+    } else if (bodyIdx == 10) {
         addSite(0, "Kraken Mare Offshore Buoy", "Bathymetry sonar reads 160 m liquid CH4/C2H6 depth!", SiteKind::OceanBuoy, -4.0f, -11.0f, 50, 20);
         addSite(1, "Hydrocarbon Shore Core", "Cryogenic water-ice bedrock coated in tholin silt.", SiteKind::CoreDrill, 10.0f, 8.0f, 40, 30);
         addSite(2, "Nitrogen Haze Met Mast", "1.45 bar N2/CH4 atmosphere at -179 C; methane rain.", SiteKind::AtmoMast, -11.0f, 9.0f, 40, 20);
-        addSite(3, "Tholin Dune Outcrop", "Complex prebiotic nitrile chains detected on shore.", SiteKind::GeoOutcrop, 14.0f, 2.0f, 45, 25);
-    } else if (bodyIdx == 13) { // Pluto Sputnik Planitia & Norgay Montes
+        addSite(3, "Tholin Dune Outcrop", "Complex prebiotic nitrile chains detected on shore.", SiteKind::GeoOutcrop, 14.0f, 4.0f, 45, 25);
+    } else if (bodyIdx == 13) {
         addSite(0, "Sputnik Nitrogen Drill", "Convecting solid N2/CO glacier overturning every 500 kyr.", SiteKind::CoreDrill, -12.0f, 2.0f, 50, 30);
         addSite(1, "Norgay Montes Ice Peak", "Water-ice bedrock strong enough at 40 K to form mountains.", SiteKind::GeoOutcrop, 10.0f, 4.0f, 55, 35);
         addSite(2, "Backlit Haze Photometer", "Layered nitrogen-methane photochemical haze bands.", SiteKind::AtmoMast, -8.0f, -11.0f, 45, 20);
         addSite(3, "Glacial Seismic Thumper", "Subsurface liquid ocean interface hint at 150 km.", SiteKind::SeismicArray, 6.0f, -9.0f, 55, 25);
-    } else if (bodyIdx == 14) { // Charon Serenity Chasma (Great Chasm!)
+    } else if (bodyIdx == 14) {
         addSite(0, "South Fault Overlook Rig", "Upper water-ice plate pulled apart by frozen ocean expansion.", SiteKind::CoreDrill, -7.0f, 9.0f, 55, 35);
         addSite(1, "Serenity Chasma Floor", "7 km-scale graben cliff wall exposes ammonia hydrates!", SiteKind::GeoOutcrop, 3.0f, -14.0f, 65, 40);
         addSite(2, "Tectonic Scarp Geophone", "Stepped normal-fault block slip displacement logged.", SiteKind::SeismicArray, -13.0f, -8.0f, 50, 30);
         addSite(3, "Mordor Tholin Sensor", "Cold-trapped methane escaping Pluto dyed cap dark red.", SiteKind::AtmoMast, 12.0f, 8.0f, 55, 30);
-    } else { // Gas giant platforms (Jupiter, Saturn, Uranus, Neptune)
+    } else {
         addSite(0, "Atmospheric Dropsonde", "Deep pressure & ammonia/methane wind shear logged.", SiteKind::AtmoMast, -10.0f, 2.0f, 35, 20);
         addSite(1, "Deck Magnetometer Array", "Intense planetary radiation belt flux mapped.", SiteKind::SeismicArray, 11.0f, 2.0f, 35, 20);
         addSite(2, "Gas Skimmer Intake", "Deuterium / Helium-3 isotopic ratio sampled.", SiteKind::CoreDrill, -7.0f, -10.0f, 40, 25);
         addSite(3, "Ring Dust Spectrometer", "Micron-sized crystalline ice particles collected.", SiteKind::GeoOutcrop, 9.0f, -10.0f, 35, 25);
     }
 
-    // Geological rocks / spires (clear of launch zone, lava tube, Kraken Mare water, Io lava)
     rocks.clear();
     int rockTarget = bodies[bodyIdx].isGasGiant ? 8 : 30;
     for (int attempt = 0; attempt < 260 && static_cast<int>(rocks.size()) < rockTarget; ++attempt) {
@@ -796,12 +757,8 @@ void GameState::launchTactical(int bodyIdx, bool withConflict) {
     }
 
     drones.clear();
-    if (withConflict) {
-        spawnEncounterInTactical();
-    } else {
-        lastLog = (bodies[bodyIdx].isGasGiant ? "Deployed to " : "Landed on ")
-                + bodies[bodyIdx].name + " — crew autonomously beginning field survey!";
-    }
+    if (withConflict) spawnEncounterInTactical();
+    else lastLog = (bodies[bodyIdx].isGasGiant ? "Deployed to " : "Landed on ") + bodies[bodyIdx].name + " — crew autonomously beginning field survey!";
 
     beams.clear();
     pendingSparks.clear();
@@ -854,7 +811,7 @@ void GameState::enterFirstPerson() {
     mode = GameMode::FirstPerson;
     evaYaw = units[selectedUnit].yaw;
     evaPitch = -0.04f;
-    lastLog = "EVA active (" + units[selectedUnit].name + "). LMB: Scan | RMB/F: Pulse | L: Lamp | Esc: Tactical";
+    lastLog = "EVA active (" + units[selectedUnit].name + "). LMB: Scan | RMB/F: Pulse | Esc: Tactical";
 }
 
 void GameState::exitFirstPerson() {
@@ -906,11 +863,9 @@ void GameState::updateUnitAutonomy(Unit& u, float dt) {
     u.aiTimer -= dt;
     if (u.libsCooldown > 0.0f) u.libsCooldown -= dt;
 
-    // Rover patrols & shoots LIBS spectroscopy laser bursts at rocks/sites!
     if (u.isRover) {
         if (!u.moving && u.aiTimer <= 0.0f) {
             u.aiTimer = 2.6f;
-            // Pick nearest unscanned site or dry rock/waypoint
             int bestS = -1;
             float bestD = 999.0f;
             for (int i = 0; i < static_cast<int>(sites.size()); ++i) {
@@ -923,34 +878,34 @@ void GameState::updateUnitAutonomy(Unit& u, float dt) {
                 glm::vec2 dir(u.pos.x - sp.x, u.pos.z - sp.z);
                 float len = std::max(glm::length(dir), 0.1f);
                 dir /= len;
-                float standOff = (sites[bestS].kind == SiteKind::OceanBuoy) ? 6.5f : 2.8f;
+                float standOff = (sites[bestS].kind == SiteKind::OceanBuoy) ? 8.0f : 2.8f;
                 float tx = std::clamp(sp.x + dir.x * standOff, -arenaHalfSize, arenaHalfSize);
                 float tz = std::clamp(sp.z + dir.y * standOff, -arenaHalfSize, arenaHalfSize);
                 if (sites[bestS].kind == SiteKind::OceanBuoy || isHazardWaterOrLava(tx, tz, tacticalBody)) {
                     tx = sp.x;
-                    tz = 3.5f; // Dry shoreline vantage!
+                    tz = 6.5f;
                 }
                 u.targetPos = glm::vec3(tx, sampleTerrainHeight(tx, tz, tacticalBody), tz);
                 u.moving = true;
             } else if (!rocks.empty()) {
                 int ri = (static_cast<int>(simTime * 10.0f) + u.id) % static_cast<int>(rocks.size());
                 glm::vec3 rp = rocks[ri].pos;
-                u.targetPos = glm::vec3(rp.x + 2.4f, sampleTerrainHeight(rp.x + 2.4f, rp.z + 2.4f, tacticalBody), rp.z + 2.4f);
-                u.moving = true;
+                float tx = std::clamp(rp.x + 2.4f, -arenaHalfSize, arenaHalfSize);
+                float tz = std::clamp(rp.z + 2.4f, -arenaHalfSize, arenaHalfSize);
+                if (!isHazardWaterOrLava(tx, tz, tacticalBody)) {
+                    u.targetPos = glm::vec3(tx, sampleTerrainHeight(tx, tz, tacticalBody), tz);
+                    u.moving = true;
+                }
             }
         }
 
-        // LIBS laser sampling of nearby geological formations!
         if (!u.moving && u.libsCooldown <= 0.0f) {
             u.libsCooldown = 3.2f;
             int bestR = -1;
             float bestD = 9.5f;
             for (int i = 0; i < static_cast<int>(rocks.size()); ++i) {
                 float d = glm::length(rocks[i].pos - u.pos);
-                if (d < bestD && (!rocks[i].scanned || bestR < 0)) {
-                    bestD = d;
-                    bestR = i;
-                }
+                if (d < bestD && (!rocks[i].scanned || bestR < 0)) { bestD = d; bestR = i; }
             }
             if (bestR >= 0) {
                 glm::vec3 mastOrigin = u.pos + glm::vec3(0.0f, 1.50f, 0.0f);
@@ -969,7 +924,6 @@ void GameState::updateUnitAutonomy(Unit& u, float dt) {
         return;
     }
 
-    // Astronaut autonomous field research assignment
     if (u.assignedSite < 0 || u.assignedSite >= static_cast<int>(sites.size()) || sites[u.assignedSite].scanned) {
         int pick = -1;
         float bestScore = 9999.0f;
@@ -988,10 +942,10 @@ void GameState::updateUnitAutonomy(Unit& u, float dt) {
             float angle = u.id * 1.4f;
             float standOff = (rs.kind == SiteKind::OceanBuoy) ? 8.0f : 2.6f;
             float tx = rs.pos.x + std::cos(angle) * standOff;
-            float tz = (rs.kind == SiteKind::OceanBuoy) ? 3.8f : (rs.pos.z + std::sin(angle) * standOff);
+            float tz = (rs.kind == SiteKind::OceanBuoy) ? 6.5f : (rs.pos.z + std::sin(angle) * standOff);
             tx = std::clamp(tx, -arenaHalfSize, arenaHalfSize);
             tz = std::clamp(tz, -arenaHalfSize, arenaHalfSize);
-            if (isHazardWaterOrLava(tx, tz, tacticalBody)) tz = std::max(tz, 4.0f);
+            if (isHazardWaterOrLava(tx, tz, tacticalBody)) tz = std::max(tz, 6.5f);
             u.targetPos = glm::vec3(tx, sampleTerrainHeight(tx, tz, tacticalBody), tz);
             u.moving = true;
             u.aiTimer = 1.2f;
@@ -1014,9 +968,7 @@ void GameState::updateTactical(float dt) {
         if (u.fireCooldown > 0.0f) u.fireCooldown -= dt;
 
         bool isPossessed = (mode == GameMode::FirstPerson && u.id == selectedUnit);
-        if (!isPossessed) {
-            updateUnitAutonomy(u, dt);
-        }
+        if (!isPossessed) updateUnitAutonomy(u, dt);
 
         if (!isPossessed && u.moving) {
             glm::vec3 diff = u.targetPos - u.pos;
@@ -1038,22 +990,35 @@ void GameState::updateTactical(float dt) {
                 float nx = std::clamp(u.pos.x + dir.x * stepLen, -arenaHalfSize, arenaHalfSize);
                 float nz = std::clamp(u.pos.z + dir.z * stepLen, -arenaHalfSize, arenaHalfSize);
 
-                if (!isHazardWaterOrLava(nx, nz, tacticalBody)) {
+                float movedDist = 0.0f;
+                if (canStepTo(*this, u.pos, nx, nz, u.isRover)) {
+                    movedDist = std::hypot(nx - u.pos.x, nz - u.pos.z);
                     u.pos.x = nx;
                     u.pos.z = nz;
-                    u.walkPhase += dt * 10.0f;
-                    u.wheelRot += stepLen / 0.24f;
-                    stampUnitTrack(u);
+                } else if (canStepTo(*this, u.pos, nx, u.pos.z, u.isRover)) {
+                    movedDist = std::abs(nx - u.pos.x);
+                    u.pos.x = nx;
+                } else if (canStepTo(*this, u.pos, u.pos.x, nz, u.isRover)) {
+                    movedDist = std::abs(nz - u.pos.z);
+                    u.pos.z = nz;
                 } else {
-                    u.moving = false; // Stop cleanly at water/lava edge!
+                    u.moving = false;
                     u.manualOrder = false;
+                    u.aiTimer = 0.6f;
+                }
+
+                if (movedDist > 1e-4f) {
+                    u.pos.y = sampleTerrainHeight(u.pos.x, u.pos.z, tacticalBody);
+                    u.walkPhase += dt * 10.0f;
+                    u.wheelRot += movedDist / 0.24f;
+                    stampUnitTrack(u);
                 }
             }
         } else if (!isPossessed) {
             u.steerAngle *= std::max(0.0f, 1.0f - dt * 6.0f);
         }
 
-        // Prevent stacking
+        // Prevent stacking while respecting steep cliff walls & water/lava
         for (const auto& other : units) {
             if (other.id == u.id || !other.alive) continue;
             glm::vec2 sep(u.pos.x - other.pos.x, u.pos.z - other.pos.z);
@@ -1063,7 +1028,7 @@ void GameState::updateTactical(float dt) {
                 glm::vec2 push = (sep / d) * ((minDist - d) * 0.5f);
                 float nx = std::clamp(u.pos.x + push.x, -arenaHalfSize, arenaHalfSize);
                 float nz = std::clamp(u.pos.z + push.y, -arenaHalfSize, arenaHalfSize);
-                if (!isHazardWaterOrLava(nx, nz, tacticalBody)) {
+                if (canStepTo(*this, u.pos, nx, nz, u.isRover)) {
                     u.pos.x = nx;
                     u.pos.z = nz;
                 }
@@ -1072,15 +1037,12 @@ void GameState::updateTactical(float dt) {
 
         u.pos.y = sampleTerrainHeight(u.pos.x, u.pos.z, tacticalBody);
 
-        // Active scientific scanning with real laser-spectroscopy beam when near ResearchSite!
         for (auto& s : sites) {
             if (s.scanned) continue;
-            float maxScanDist = (s.kind == SiteKind::OceanBuoy) ? 17.5f : 4.6f;
+            float maxScanDist = (s.kind == SiteKind::OceanBuoy) ? 20.0f : 4.6f;
             float d = glm::length(glm::vec2(u.pos.x - s.pos.x, u.pos.z - s.pos.z));
             if (d < maxScanDist && !isPossessed) {
-                if (!u.moving) {
-                    u.yaw = std::atan2(-(s.pos.x - u.pos.x), -(s.pos.z - u.pos.z));
-                }
+                if (!u.moving) u.yaw = std::atan2(-(s.pos.x - u.pos.x), -(s.pos.z - u.pos.z));
                 s.scanProgress += dt * 0.34f;
                 if (u.libsCooldown <= 0.0f && !u.isRover) {
                     u.libsCooldown = 0.22f;
@@ -1241,8 +1203,8 @@ void GameState::handleTacticalRightClick(const Ray& ray) {
         float t = 0.0f;
         if (intersectRaySphere(ray, s.pos + glm::vec3(0.0f, 1.0f, 0.0f), s.radius * 1.6f, t)) {
             float tx = s.pos.x;
-            float tz = (s.kind == SiteKind::OceanBuoy) ? 3.5f : (s.pos.z + 2.0f);
-            if (isHazardWaterOrLava(tx, tz, tacticalBody)) tz = 4.0f;
+            float tz = (s.kind == SiteKind::OceanBuoy) ? 6.5f : (s.pos.z + 2.0f);
+            if (isHazardWaterOrLava(tx, tz, tacticalBody)) tz = 6.5f;
             u.targetPos = glm::vec3(tx, sampleTerrainHeight(tx, tz, tacticalBody), tz);
             u.moving = true;
             u.manualOrder = true;
@@ -1282,23 +1244,30 @@ void GameState::updateEvaMovement(float dt, float forward, float right) {
         move = glm::normalize(move) * stepLen;
         float nx = std::clamp(u.pos.x + move.x, -arenaHalfSize, arenaHalfSize);
         float nz = std::clamp(u.pos.z + move.z, -arenaHalfSize, arenaHalfSize);
-        bool blocked = isHazardWaterOrLava(nx, nz, tacticalBody);
-        if (!blocked) {
+
+        auto isSpotFree = [&](float tx, float tz) {
+            if (!canStepTo(*this, u.pos, tx, tz, u.isRover)) return false;
             for (const auto& r : rocks) {
                 float rad = std::max(r.scale.x, r.scale.z) * 0.55f + 0.50f;
-                if (glm::length(glm::vec2(nx - r.pos.x, nz - r.pos.z)) < rad) {
-                    blocked = true;
-                    break;
-                }
+                if (glm::length(glm::vec2(tx - r.pos.x, tz - r.pos.z)) < rad) return false;
             }
-        }
-        if (!blocked) {
-            u.pos.x = nx;
-            u.pos.z = nz;
-            u.pos.y = sampleTerrainHeight(nx, nz, tacticalBody);
+            return true;
+        };
+
+        float targetX = u.pos.x, targetZ = u.pos.z;
+        bool moved = false;
+        if (isSpotFree(nx, nz)) { targetX = nx; targetZ = nz; moved = true; }
+        else if (isSpotFree(nx, u.pos.z)) { targetX = nx; moved = true; }
+        else if (isSpotFree(u.pos.x, nz)) { targetZ = nz; moved = true; }
+
+        if (moved) {
+            float actualStep = std::hypot(targetX - u.pos.x, targetZ - u.pos.z);
+            u.pos.x = targetX;
+            u.pos.z = targetZ;
+            u.pos.y = sampleTerrainHeight(targetX, targetZ, tacticalBody);
             u.targetPos = u.pos;
             u.walkPhase += dt * 10.0f;
-            u.wheelRot += stepLen / 0.24f;
+            u.wheelRot += actualStep / 0.24f;
             stampUnitTrack(u);
         }
     }
@@ -1356,10 +1325,7 @@ void GameState::fireEvaPulse(const Ray& ray) {
     if (mode != GameMode::FirstPerson || evaPulseCooldown > 0.0f) return;
     if (selectedUnit < 0 || selectedUnit >= static_cast<int>(units.size()) || !units[selectedUnit].alive) return;
     auto& u = units[selectedUnit];
-    if (u.energy < 12.0f) {
-        lastLog = "Low suit energy!";
-        return;
-    }
+    if (u.energy < 12.0f) { lastLog = "Low suit energy!"; return; }
     u.energy -= 12.0f;
     evaPulseCooldown = 0.28f;
 
@@ -1445,9 +1411,7 @@ glm::vec3 GameState::getCameraPos() const {
 
 glm::mat4 GameState::getViewMatrix() const {
     glm::vec3 eye = getCameraPos();
-    if (mode == GameMode::FirstPerson) {
-        return glm::lookAt(eye, eye + getEvaForward(), glm::vec3(0.0f, 1.0f, 0.0f));
-    }
+    if (mode == GameMode::FirstPerson) return glm::lookAt(eye, eye + getEvaForward(), glm::vec3(0.0f, 1.0f, 0.0f));
     glm::vec3 tgt = (mode == GameMode::Strategic) ? stratTarget : tacTarget;
     return glm::lookAt(eye, tgt, glm::vec3(0.0f, 1.0f, 0.0f));
 }

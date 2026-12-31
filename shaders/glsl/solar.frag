@@ -71,7 +71,6 @@ float fbm3(vec3 p) {
     return v / 0.875;
 }
 
-// Fast 2D Voronoi crack distance for Io cooled obsidian lava crust plates
 vec2 voronoi2(vec2 p) {
     vec2 n = floor(p);
     vec2 f = fract(p);
@@ -89,7 +88,6 @@ vec2 voronoi2(vec2 p) {
     return vec2(sqrt(d1), sqrt(d2) - sqrt(d1));
 }
 
-// Reconstruct full tangent-space normal from packed (nx, ny, height, roughness) texture
 vec3 unpackTexNormal(vec2 rg, float scale) {
     vec2 xy = (rg * 2.0 - 1.0) * scale;
     float z = sqrt(max(0.0, 1.0 - min(dot(xy, xy), 0.999)));
@@ -103,7 +101,6 @@ vec3 applyTBN(vec3 N, vec3 tn) {
     return normalize(T * tn.x + B * tn.y + N * tn.z);
 }
 
-// True Parallax Occlusion Mapping (POM) using packed height in uNormalArray.b!
 vec2 parallaxOcclusionUV(vec2 uv, float layer, vec3 viewTS, int steps, float depthScale) {
     float layerDepth = 1.0 / float(steps);
     vec2 deltaUV = (viewTS.xy / max(viewTS.z, 0.25)) * depthScale / float(steps);
@@ -185,7 +182,6 @@ vec4 evalCassiniRing(float r, bool isSaturn) {
 }
 
 void main() {
-    // Reflection pass clip plane (removes terrain submerged beneath Kraken Mare)
     if (ubo.reflClip.x > 0.5 && inWorldPos.y < ubo.reflClip.y) discard;
 
     int preset = int(floor(ubo.params2.w + 0.5));
@@ -224,7 +220,7 @@ void main() {
     vec3 N = geomN;
     vec3 L = (ubo.lightDir.w > 0.5) ? normalize(-inWorldPos) : normalize(ubo.lightDir.xyz);
 
-    if (cls == 13) { // Europa cryo-geyser HDR vapor plume
+    if (cls == 13) {
         float h = clamp(inObjPos.y + 0.5, 0.0, 1.0);
         float billow = fbm3(vec3(inObjPos.x * 2.2, inObjPos.y * 3.0 - ubo.params.x * 2.4, inObjPos.z * 2.2));
         float density = pow(clamp(abs(dot(geomN, V)), 0.0, 1.0), 1.75) * smoothstep(0.0, 0.10, h) * smoothstep(1.0, 0.25, h) * (0.45 + 0.85 * billow) * inColor.a;
@@ -292,23 +288,23 @@ void main() {
         return;
     }
 
-    // 9: REALISTIC IO MOLTEN SILICATE LAVA LAKE (1400 K Blackbody Cracks + HDR Bloom!)
+    // 9: REALISTIC IO MOLTEN SILICATE LAVA LAKE (broken dark basalt plates + magma rivers)
     if (cls == 9) {
-        float t = ubo.params.x * 0.16;
-        vec2 luv = inWorldPos.xz * 0.24;
-        vec2 warp = vec2(fbm3(vec3(luv * 0.8, t * 0.4)), fbm3(vec3(luv * 0.8 + 5.1, -t * 0.35))) - 0.5;
-        vec2 v1 = voronoi2(luv * 1.4 + warp * 0.85 + vec2(t * 0.12, -t * 0.08));
-        vec2 v2 = voronoi2(luv * 3.1 - warp * 0.60 + vec2(-t * 0.09, t * 0.14));
-        float crack = 1.0 - smoothstep(0.02, 0.22, min(v1.y, v2.y * 1.35));
-        float hot = clamp(crack * (0.75 + 0.45 * vnoise(vec3(luv * 4.5, t * 2.5))), 0.0, 1.0);
-        // Physical blackbody ramp (dark obsidian plate -> crimson -> molten orange -> incandescent white-yellow!)
-        vec3 plateCol = vec3(0.032, 0.026, 0.024) * (0.6 + 0.8 * vnoise(vec3(luv * 6.0, 0.0)));
-        vec3 magma = mix(vec3(0.55, 0.03, 0.005), vec3(2.4, 0.55, 0.04), smoothstep(0.05, 0.45, hot));
-        magma = mix(magma, vec3(4.5, 2.9, 0.9), smoothstep(0.55, 0.95, hot)); // Intense HDR drives real Bloom!
-        vec3 col = mix(plateCol, magma, smoothstep(0.04, 0.38, crack));
-        // Glossy specular sheen on cooled dark obsidian lava crust
+        float t = ubo.params.x * 0.12;
+        vec2 luv = inWorldPos.xz * 0.20;
+        vec2 warp = vec2(fbm3(vec3(luv * 0.9, t * 0.35)), fbm3(vec3(luv * 0.9 + 5.1, -t * 0.30))) - 0.5;
+        vec2 v1 = voronoi2(luv * 0.85 + warp * 1.45 + vec2(t * 0.08, -t * 0.05));
+        vec2 v2 = voronoi2(luv * 2.2 - warp * 1.10);
+        float region = smoothstep(0.30, 0.75, fbm3(vec3(luv * 0.55 + warp, t * 0.15)));
+        float crack = (1.0 - smoothstep(0.01, 0.16, min(v1.y, v2.y * 1.5))) * (0.35 + 0.85 * region);
+        float pool = smoothstep(0.66, 0.86, fbm3(vec3(luv * 0.7 + warp * 0.8, t * 0.2)));
+        float hot = clamp(max(crack, pool * 0.92), 0.0, 1.0);
+        vec3 plateCol = vec3(0.025, 0.020, 0.018) * (0.5 + 0.9 * vnoise(vec3(luv * 7.0, 0.0)));
+        vec3 magma = mix(vec3(0.55, 0.03, 0.005), vec3(2.4, 0.52, 0.04), smoothstep(0.06, 0.45, hot));
+        magma = mix(magma, vec3(4.2, 2.7, 0.85), smoothstep(0.60, 0.96, hot));
+        vec3 col = mix(plateCol, magma, smoothstep(0.05, 0.36, hot));
         vec3 H = normalize(L + V);
-        col += vec3(0.9, 0.7, 0.5) * pow(max(dot(geomN, H), 0.0), 42.0) * 0.22 * (1.0 - crack);
+        col += vec3(0.8, 0.65, 0.45) * pow(max(dot(geomN, H), 0.0), 40.0) * 0.18 * (1.0 - hot);
         float fogAmt = 1.0 - exp(-pow(max(camDist * ubo.fogColor.w, 0.0001), 1.65));
         outFragColor = vec4(mix(col, ubo.fogColor.rgb, clamp(fogAmt, 0.0, 0.98)), 1.0);
         return;
@@ -318,7 +314,6 @@ void main() {
     if (cls == 8) {
         float t = ubo.params.x * 0.95;
         vec2 wp = inWorldPos.xz;
-        // 4 layered crisp scrolling capillary wavelets (NO pebble dirt texture!)
         vec3 nw = vec3(
             0.14 * cos(wp.x * 1.15 + wp.y * 0.55 - t * 1.6)
           - 0.10 * cos(wp.x * 1.85 - wp.y * 1.20 + t * 2.1)
@@ -330,24 +325,20 @@ void main() {
           - 0.06 * sin(wp.x * 2.90 + wp.y * 3.30 - t * 3.1));
         N = normalize(geomN * 0.82 + normalize(nw) * 0.58);
 
-        // True Mirrored Planar Reflection of Saturn, Cassini Rings, Sky & Cliffs!
         vec4 rc = ubo.reflVP * vec4(inWorldPos, 1.0);
         vec2 ruv = (rc.xy / max(rc.w, 1e-4)) * 0.5 + 0.5;
         vec2 distort = N.xz * 0.068;
         vec3 planarRefl = texture(uReflectionMap, clamp(ruv + distort, vec2(0.002), vec2(0.998))).rgb;
 
-        // Schlick Fresnel for oily dark hydrocarbon liquid (pitch-black straight down, sharp mirror at grazing angle!)
         float ndv = clamp(dot(N, V), 0.0, 1.0);
         float fresnel = 0.04 + 0.94 * pow(1.0 - ndv, 4.2);
-        vec3 oilBlack = vec3(0.004, 0.003, 0.0025); // Deep pitch-black liquid methane!
+        vec3 oilBlack = vec3(0.004, 0.003, 0.0025);
 
-        // Crisp HDR solar glitter shimmering across black ripples
         vec3 H = normalize(L + V);
         float glint = pow(max(dot(N, H), 0.0), 220.0) * 6.5 + pow(max(dot(N, H), 0.0), 42.0) * 0.35;
         vec3 col = mix(oilBlack, planarRefl * 0.92, clamp(fresnel * 1.08, 0.04, 0.96))
                  + vec3(1.6, 1.05, 0.45) * glint;
 
-        // Subtle pale orange methane froth highlights on sharp Gerstner wave crests
         float crest = smoothstep(0.09, 0.23, inWorldPos.y - (-0.70));
         col += ubo.fogColor.rgb * (crest * 0.14);
 
@@ -398,32 +389,42 @@ void main() {
             }
         } else {
             vec3 wp = inWorldPos;
-            float uvS = inMatParams.y * 0.12;
+            float seed = ubo.params.y;
+            float uvS = inMatParams.y * ((abs(seed - 14.0) < 0.1 && inMatParams.y > 1.2) ? 0.042 : 0.12);
             vec2 uvXZ = wp.xz * uvS;
+            mat2 rotUV = mat2(0.80, -0.60, 0.60, 0.80);
+            vec2 uvRot = (rotUV * wp.xz) * (uvS * 0.47) + vec2(3.7, 8.3);
+            float mixTile = smoothstep(0.28, 0.72, vnoise(vec3(wp.xz * 0.032, seed)));
+
             vec2 uvCliff = vec2((wp.x + wp.z) * uvS * 0.75, wp.y * uvS * 1.05);
             float cliffBlend = smoothstep(0.76, 0.42, abs(geomN.y));
 
-            // REAL Parallax Occlusion Mapping (POM) on close ground & deck plates!
             if (preset >= 1 && camDist < 28.0 && cliffBlend < 0.35 && ubo.reflClip.x < 0.5) {
                 vec3 up = (abs(geomN.y) < 0.985) ? vec3(0, 1, 0) : vec3(0, 0, 1);
                 vec3 T = normalize(cross(up, geomN));
                 vec3 B = cross(geomN, T);
                 vec3 viewTS = vec3(dot(V, T), dot(V, B), dot(V, geomN));
                 int steps = (preset >= 2) ? 9 : 4;
-                float depthScale = (texLayer == 23) ? 0.045 : 0.065;
+                float depthScale = (texLayer == 23) ? 0.045 : 0.060;
                 uvXZ = parallaxOcclusionUV(uvXZ, float(texLayer), viewTS, steps, depthScale * (1.0 - smoothstep(14.0, 28.0, camDist)));
             }
 
-            vec3 texAlb = mix(texture(uAlbedoArray, vec3(uvXZ, float(texLayer))).rgb,
-                              texture(uAlbedoArray, vec3(uvCliff, float(texLayer))).rgb, cliffBlend);
-            vec4 nr = mix(texture(uNormalArray, vec3(uvXZ, float(texLayer))),
-                          texture(uNormalArray, vec3(uvCliff, float(texLayer))), cliffBlend);
+            vec3 albFlat = (texLayer == 23)
+                ? texture(uAlbedoArray, vec3(uvXZ, float(texLayer))).rgb
+                : mix(texture(uAlbedoArray, vec3(uvXZ, float(texLayer))).rgb,
+                      texture(uAlbedoArray, vec3(uvRot, float(texLayer))).rgb, mixTile * 0.55);
+            vec4 nrFlat = (texLayer == 23)
+                ? texture(uNormalArray, vec3(uvXZ, float(texLayer)))
+                : mix(texture(uNormalArray, vec3(uvXZ, float(texLayer))),
+                      texture(uNormalArray, vec3(uvRot, float(texLayer))), mixTile * 0.55);
+
+            vec3 texAlb = mix(albFlat, texture(uAlbedoArray, vec3(uvCliff, float(texLayer))).rgb, cliffBlend);
+            vec4 nr = mix(nrFlat, texture(uNormalArray, vec3(uvCliff, float(texLayer))), cliffBlend);
             albedo *= texAlb;
             roughness = nr.a;
             if (preset >= 1) N = applyTBN(N, unpackTexNormal(nr.rg, 0.85));
 
             if (inMatParams.y > 1.2) {
-                float seed = ubo.params.y;
                 if (abs(seed - 6.0) < 0.1) {
                     float strata = 0.85 + 0.18 * sin(wp.y * 3.8 + texAlb.r * 2.5);
                     albedo *= strata;
@@ -435,7 +436,6 @@ void main() {
                     albedo = mix(albedo, vec3(0.74, 0.76, 0.80), cliffBlend * smoothstep(2.0, -8.0, wp.y) * 0.55);
                     albedo = mix(albedo, vec3(0.36, 0.18, 0.14), smoothstep(-16.0, -34.0, wp.z) * 0.76);
                 } else if (abs(seed - 11.0) < 0.1) {
-                    // Glossy pitch-dark wet beach strip right where Kraken Mare waves lap onto shore!
                     float wet = smoothstep(0.15, -0.78, wp.y);
                     albedo = mix(albedo, albedo * 0.22, wet * 0.90);
                     roughness = mix(roughness, 0.09, wet);
@@ -465,7 +465,8 @@ void main() {
     float hemi = 0.5 + 0.5 * N.y;
     vec3 ambCol = (ubo.lightDir.w > 0.5) ? vec3(0.035, 0.042, 0.065)
         : isSkyPlanet ? vec3(0.008, 0.010, 0.016)
-        : mix(vec3(0.04, 0.045, 0.065), max(ubo.fogColor.rgb * 0.24, vec3(0.03, 0.04, 0.06)), hemi);
+        : (abs(ubo.params.y - 5.0) < 0.1) ? mix(vec3(0.09, 0.095, 0.11), vec3(0.14, 0.15, 0.17), hemi)
+        : mix(vec3(0.05, 0.055, 0.075), max(ubo.fogColor.rgb * 0.28, vec3(0.04, 0.05, 0.08)), hemi);
     vec3 col = albedo * ambCol + direct + cityLights;
 
     if (texLayer == 3 || texLayer == 13 || isSkyPlanet || ubo.lightDir.w > 0.5) {
@@ -503,6 +504,5 @@ void main() {
         col = mix(col, ubo.fogColor.rgb, clamp(fogAmt, 0.0, 0.98));
     }
 
-    // Linear HDR output -> ss_post.frag applies Depth-SSAO + HDR Bloom + ACES + Vignette!
     outFragColor = vec4(max(col, vec3(0.0)), inColor.a);
 }

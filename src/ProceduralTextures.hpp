@@ -525,17 +525,18 @@ inline TextureArrayPack generateProceduralTexturePack() {
                     rgb = mix3({ 0.42f, 0.20f, 0.11f }, { 0.72f, 0.36f, 0.18f }, base * 0.65f + streak * 0.35f);
                     rgb *= 0.86f + 0.24f * gravel;
                     r = 0.92f; bumpStrength = 2.4f;
-} else if (layer == 17) { // Europa Crisp Glacial Blue-White Ice & Fine Salt Fractures
-                    float base = tileFbm2(u, v, 6, 353u, 4);
-                    float warp = (tileFbm2(u, v, 4, 357u, 2) - 0.5f) * 0.45f;
-                    float s1 = std::pow(std::abs(std::sin((u * 2.0f + v * 3.0f + warp) * glm::pi<float>())), 28.0f);
-                    float s2 = std::pow(std::abs(std::sin((u * -3.0f + v * 2.0f - warp * 0.8f) * glm::pi<float>())), 32.0f);
-                    float streak = clamp01(s1 * 0.8f + s2 * 0.7f);
-                    float frost = tileNoise2(u, v, 64, 359u);
-                    h = base * 0.55f + frost * 0.25f - streak * 0.30f;
-                    rgb = mix3({ 0.72f, 0.84f, 0.94f }, { 0.92f, 0.96f, 1.0f }, base * 0.7f + frost * 0.3f);
-                    rgb = mix3(rgb, { 0.54f, 0.46f, 0.44f }, streak * 0.42f);
-                    r = mixf(0.28f, 0.74f, streak); bumpStrength = 2.0f;
+} else if (layer == 17) { // Europa Organic Fractured Glacial Ice (NO regular diagonal plaid grid!)
+                    float base = tileFbm2(u, v, 5, 353u, 4);
+                    float cid = 0.0f;
+                    float wu = u + (tileFbm2(u, v, 3, 355u, 2) - 0.5f) * 0.14f;
+                    float wv = v + (tileFbm2(u, v, 3, 357u, 2) - 0.5f) * 0.14f;
+                    float edge = tileVoronoiEdge(wu, wv, 4, 361u, cid);
+                    float crack = 1.0f - smoothstep(0.01f, 0.075f, edge);
+                    float frost = tileFbm2(u, v, 24, 359u, 3);
+                    h = base * 0.50f + frost * 0.25f - crack * 0.22f;
+                    rgb = mix3({ 0.72f, 0.83f, 0.92f }, { 0.91f, 0.95f, 0.99f }, base * 0.65f + frost * 0.35f);
+                    rgb = mix3(rgb, { 0.50f, 0.44f, 0.43f }, crack * 0.35f * (0.4f + 0.6f * cid));
+                    r = mixf(0.28f, 0.72f, crack); bumpStrength = 1.8f;
                 } else if (layer == 18) { // Io Sulfur Crust & Basalt
                     float base = tileFbm2(u, v, 4, 367u, 4);
                     float rust = smoothstep(0.46f, 0.74f, tileFbm2(u, v, 8, 373u, 3));
@@ -552,18 +553,18 @@ inline TextureArrayPack generateProceduralTexturePack() {
                     rgb = mix3({ 0.14f, 0.09f, 0.055f }, { 0.34f, 0.23f, 0.13f }, base * 0.6f + silt * 0.4f);
                     rgb *= 0.88f + 0.22f * gravel;
                     r = 0.88f; bumpStrength = 1.8f;
-                } else if (layer == 20) { // Pluto Sputnik Planitia Irregular Voronoi Nitrogen Convection Cells!
+               } else if (layer == 20) { // Pluto Sputnik Planitia Soft Broad Nitrogen Convection Cells
                     float cellId = 0.0f;
-                    float warpU = u + (tileFbm2(u, v, 3, 401u, 2) - 0.5f) * 0.10f;
-                    float warpV = v + (tileFbm2(u, v, 3, 403u, 2) - 0.5f) * 0.10f;
-                    float borderDist = tileVoronoiEdge(warpU, warpV, 3, 409u, cellId);
-                    float trough = 1.0f - smoothstep(0.02f, 0.14f, borderDist);
-                    float frost = tileFbm2(u, v, 12, 419u, 3);
-                    h = 0.55f - trough * 0.18f + (frost - 0.5f) * 0.08f;
-                    glm::vec3 cellCream = mix3({ 0.85f, 0.83f, 0.80f }, { 0.92f, 0.89f, 0.86f }, cellId * 0.5f + frost * 0.5f);
-                    glm::vec3 seamPink(0.70f, 0.60f, 0.56f);
-                    rgb = mix3(cellCream, seamPink, trough * 0.55f);
-                    r = mixf(0.44f, 0.72f, trough); bumpStrength = 1.3f;
+                    float warpU = u + (tileFbm2(u, v, 2, 401u, 3) - 0.5f) * 0.22f;
+                    float warpV = v + (tileFbm2(u, v, 2, 403u, 3) - 0.5f) * 0.22f;
+                    float borderDist = tileVoronoiEdge(warpU, warpV, 2, 409u, cellId);
+                    float trough = 1.0f - smoothstep(0.015f, 0.10f, borderDist);
+                    float frost = tileFbm2(u, v, 10, 419u, 3);
+                    h = 0.55f - trough * 0.09f + (frost - 0.5f) * 0.08f;
+                    glm::vec3 cellCream = mix3({ 0.84f, 0.82f, 0.79f }, { 0.91f, 0.89f, 0.86f }, cellId * 0.35f + frost * 0.65f);
+                    glm::vec3 seamPink(0.76f, 0.69f, 0.66f);
+                    rgb = mix3(cellCream, seamPink, trough * 0.32f);
+                    r = mixf(0.50f, 0.74f, trough); bumpStrength = 0.85f;
                 } else if (layer == 21) { // Charon Fractured Ice & Chasm Slate
                     float base = tileFbm2(u, v, 6, 431u, 4);
                     float grit = tileNoise2(u, v, 64, 433u);
