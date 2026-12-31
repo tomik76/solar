@@ -310,37 +310,37 @@ void main() {
         return;
     }
 
-    // 8: PHOTOREALISTIC BLACK HYDROCARBON LAKE (Kraken Mare!) with 3D Waves + Planar Reflection of Saturn!
+  // 8: PHOTOREALISTIC BLACK HYDROCARBON LAKE (Irregular wind-gusting choppy ripples + Saturn reflection!)
     if (cls == 8) {
-        float t = ubo.params.x * 0.95;
+        float t = ubo.params.x * 0.82;
         vec2 wp = inWorldPos.xz;
-        vec3 nw = vec3(
-            0.14 * cos(wp.x * 1.15 + wp.y * 0.55 - t * 1.6)
-          - 0.10 * cos(wp.x * 1.85 - wp.y * 1.20 + t * 2.1)
-          + 0.07 * cos(wp.x * 3.40 + wp.y * 2.10 - t * 2.9)
-          + 0.04 * (vnoise(vec3(wp * 4.5, t * 0.9)) - 0.5),
-            1.0,
-            0.12 * sin(wp.x * 0.85 + wp.y * 1.35 - t * 1.7)
-          + 0.09 * sin(wp.x * 1.45 - wp.y * 2.05 + t * 2.3)
-          - 0.06 * sin(wp.x * 2.90 + wp.y * 3.30 - t * 3.1));
-        N = normalize(geomN * 0.82 + normalize(nw) * 0.58);
+        float e = 0.22;
+        // Domain-warped organic multi-scale capillary ripples modulated by moving wind gusts!
+        float gust = 0.38 + 0.85 * smoothstep(0.28, 0.78, fbm3(vec3(wp * 0.065 + vec2(t * 0.14, -t * 0.08), t * 0.08)));
+        vec3 pA = vec3(wp * 0.52 + vec2(t * 0.42, -t * 0.24), t * 0.28);
+        vec3 pB = vec3((mat2(0.76, -0.65, 0.65, 0.76) * wp) * 1.15 + vec2(-t * 0.35, t * 0.51), t * 0.41);
+        float h0 = fbm3(pA) * 0.62 + fbm3(pB) * 0.38;
+        float hx = fbm3(pA + vec3(e, 0.0, 0.0)) * 0.62 + fbm3(pB + vec3(e * 1.4, 0.0, 0.0)) * 0.38;
+        float hz = fbm3(pA + vec3(0.0, e, 0.0)) * 0.62 + fbm3(pB + vec3(0.0, e * 1.4, 0.0)) * 0.38;
+        vec3 nw = normalize(vec3((h0 - hx) * (2.6 * gust), 1.0, (h0 - hz) * (2.6 * gust)));
+        N = normalize(mix(geomN, nw, 0.72));
 
         vec4 rc = ubo.reflVP * vec4(inWorldPos, 1.0);
         vec2 ruv = (rc.xy / max(rc.w, 1e-4)) * 0.5 + 0.5;
-        vec2 distort = N.xz * 0.068;
+        vec2 distort = N.xz * (0.045 + 0.045 * gust);
         vec3 planarRefl = texture(uReflectionMap, clamp(ruv + distort, vec2(0.002), vec2(0.998))).rgb;
 
         float ndv = clamp(dot(N, V), 0.0, 1.0);
-        float fresnel = 0.04 + 0.94 * pow(1.0 - ndv, 4.2);
-        vec3 oilBlack = vec3(0.004, 0.003, 0.0025);
+        float fresnel = 0.035 + 0.94 * pow(1.0 - ndv, 4.4);
+        vec3 oilBlack = vec3(0.003, 0.0025, 0.002);
 
         vec3 H = normalize(L + V);
-        float glint = pow(max(dot(N, H), 0.0), 220.0) * 6.5 + pow(max(dot(N, H), 0.0), 42.0) * 0.35;
-        vec3 col = mix(oilBlack, planarRefl * 0.92, clamp(fresnel * 1.08, 0.04, 0.96))
+        float glint = pow(max(dot(N, H), 0.0), 240.0) * 6.5 + pow(max(dot(N, H), 0.0), 46.0) * 0.32;
+        vec3 col = mix(oilBlack, planarRefl * 0.94, clamp(fresnel * 1.08, 0.035, 0.96))
                  + vec3(1.6, 1.05, 0.45) * glint;
 
-        float crest = smoothstep(0.09, 0.23, inWorldPos.y - (-0.70));
-        col += ubo.fogColor.rgb * (crest * 0.14);
+        float crest = smoothstep(0.11, 0.25, inWorldPos.y - (-0.70));
+        col += ubo.fogColor.rgb * (crest * 0.14 * gust);
 
         float fogAmt = 1.0 - exp(-pow(max(camDist * ubo.fogColor.w * 0.92, 0.0001), 1.65));
         outFragColor = vec4(mix(col, ubo.fogColor.rgb, clamp(fogAmt, 0.0, 0.98)), 1.0);
