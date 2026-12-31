@@ -3,36 +3,25 @@ name: Build Solar System Explorer
 on:
   push:
     branches: [ main ]
+  pull_request:
+    branches: [ main ]
   workflow_dispatch:
 
 jobs:
-  build:
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: windows-latest
-            artifact: solarsystem-windows
-          - os: ubuntu-latest
-            artifact: solarsystem-linux
-
-    runs-on: ${{ matrix.os }}
-
+  linux:
+    name: Linux (Ubuntu 24.04)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Install Vulkan SDK (Windows)
-        if: runner.os == 'Windows'
-        uses: humbletim/install-vulkan-sdk@v1.2.1
-        with:
-          cache: true
+      - uses: actions/checkout@v4
 
       - name: Install dependencies (Linux)
-        if: runner.os == 'Linux'
         run: |
           sudo apt-get update
           sudo apt-get install -y \
+            cmake \
+            ninja-build \
+            build-essential \
             libvulkan-dev \
             glslang-tools \
             pkg-config \
@@ -46,32 +35,78 @@ jobs:
             libxcb-cursor-dev
 
       - name: Configure
-        run: cmake -B build -DCMAKE_BUILD_TYPE=Release
+        run: cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
 
       - name: Build
-        run: cmake --build build --config Release --target solarsystem --parallel
+        run: cmake --build build --target solarsystem --parallel
 
-      - name: Package artifact (Windows)
-        if: runner.os == 'Windows'
+      - name: Verify outputs
+        run: |
+          test -f build/solarsystem
+          test -d build/shaders
+          test -d build/assets
+
+      - name: Package Linux artifact
+        run: tar czf solarsystem-linux.tar.gz -C build solarsystem shaders assets
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: solarsystem-linux
+          path: solarsystem-linux.tar.gz
+
+  windows:
+    name: Windows (MSVC + Vulkan SDK)
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Cache Vulkan SDK
+        id: cache-vulkan
+        uses: actions/cache@v4
+        with:
+          path: C:\VulkanSDK
+          key: windows-vulkan-sdk-latest-v1
+
+      - name: Install Vulkan SDK
+        if: steps.cache-vulkan.outputs.cache-hit != 'true'
         shell: pwsh
         run: |
-          if (Test-Path dist) { Remove-Item -Recurse -Force dist }
-          New-Item -ItemType Directory -Force -Path dist | Out-Null
-          Copy-Item build/solarsystem.exe dist/
-          Copy-Item -Recurse build/shaders dist/shaders
-          Copy-Item -Recurse build/assets dist/assets
+          $url = "https://sdk.lunarg.com/sdk/download/latest/windows/vulkan-sdk.exe"
+          $installer = "$env:TEMP\vulkan-sdk.exe"
+          curl.exe -fsSL -L $url -o $installer
+          $proc = Start-Process -Wait -PassThru -FilePath $installer -ArgumentList "--root", "C:\VulkanSDK", "--accept-licenses", "--default-answer", "--confirm-command", "install"
+          if ($proc.ExitCode -ne 0) { throw "Vulkan SDK installer exited with $($proc.ExitCode)" }
+          Remove-Item $installer -Force
+          Get-ChildItem C:\VulkanSDK\Bin
 
-      - name: Package artifact (Linux)
-        if: runner.os == 'Linux'
+      - name: Export Vulkan SDK environment
+        shell: pwsh
         run: |
-          rm -rf dist
-          mkdir -p dist
-          cp build/solarsystem dist/
-          cp -r build/shaders dist/shaders
-          cp -r build/assets dist/assets
+          "VULKAN_SDK=C:\VulkanSDK" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          "C:\VulkanSDK\Bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
 
-      - name: Upload Artifact
-        uses: actions/upload-artifact@v4
+      - name: Setup MSVC developer environment
+        uses: ilammy/msvc-dev-cmd@v1
+
+      - name: Configure
+        run: cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+
+      - name: Build
+        run: cmake --build build --target solarsystem --parallel
+
+      - name: Verify outputs
+        shell: pwsh
+        run: |
+          if (!(Test-Path build/solarsystem.exe)) { throw "Missing solarsystem.exe" }
+          if (!(Test-Path build/shaders)) { throw "Missing build/shaders" }
+          if (!(Test-Path build/assets)) { throw "Missing build/assets" }
+
+      - name: Package Windows artifact
+        shell: pwsh
+        run: Compress-Archive -Path build/solarsystem.exe, build/shaders, build/assets -DestinationPath solarsystem-windows.zip
+
+      - uses: actions/upload-artifact@v4
         with:
-          name: ${{ matrix.artifact }}
-          path: dist/
+          name: solarsystem-windows
+          path: solarsystem-windows.zip

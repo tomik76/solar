@@ -1,57 +1,54 @@
 #version 450
 
-layout(location = 0) in vec3 inPos;
-layout(location = 1) in vec3 inNormal;
-
 layout(set = 0, binding = 0) uniform UBO {
     mat4 view;
     mat4 proj;
-    vec4 lightDir; // xyz = dir toward light, w = mode (1.0 Strategic, 0.0 Surface/EVA)
-    vec4 fogColor; // rgb = horizon/fog color, w = fog density (0 = off)
-    vec4 params;   // x = simTime, y = planetSeed, z = focusX, w = focusZ
-    vec4 params2;  // x = showTacGrid, y = glowScale, z = cloudSeaMode, w = unused
+    mat4 lightSpaceVP;
+    vec4 lightDir;
+    vec4 fogColor;
+    vec4 params;
+    vec4 params2;
+    vec4 spotPos;
+    vec4 spotDir;
+    vec4 anomalyPos[4];
 } ubo;
 
-layout(push_constant) uniform PushConsts {
+layout(push_constant) uniform PushConstants {
     mat4 model;
-    vec4 color; // rgb = base color; a < 0 unlit (alpha = -a); 0..1 standard lit; >= 2.0 procedural matId
+    vec4 color;
+    vec4 matParams;
 } pc;
+
+layout(location = 0) in vec3 inPos;
+layout(location = 1) in vec3 inNormal;
+layout(location = 2) in vec2 inUV;
 
 layout(location = 0) out vec3 outWorldPos;
 layout(location = 1) out vec3 outWorldNormal;
 layout(location = 2) out vec3 outObjPos;
-layout(location = 3) out vec4 outColor;
-layout(location = 4) flat out int outMatId;
+layout(location = 3) out vec2 outUV;
+layout(location = 4) out vec4 outColor;
+layout(location = 5) out vec4 outMatParams;
+layout(location = 6) out vec4 outShadowCoord;
+layout(location = 7) out vec3 outObjLightDir;
 
 void main() {
-    vec4 worldPos = pc.model * vec4(inPos, 1.0);
-    outWorldPos = worldPos.xyz;
+    vec4 wp = pc.model * vec4(inPos, 1.0);
+    mat3 invModel = inverse(mat3(pc.model));
+    mat3 normalMat = transpose(invModel);
 
-    if (pc.color.a >= 13.5 && pc.color.a <= 14.5) {
-        // Particle quad batch: uv packed in inNormal.xy, brightness in inNormal.z
-        outMatId = 14;
-        outObjPos = inNormal;
-        outWorldNormal = vec3(0.0, 1.0, 0.0);
-        outColor = vec4(pc.color.rgb, 1.0);
-    } else if (pc.color.a < 0.0) {
-        outMatId = -1;
-        outObjPos = inPos;
-        mat3 normalMat = transpose(inverse(mat3(pc.model)));
-        outWorldNormal = normalize(normalMat * inNormal);
-        outColor = vec4(pc.color.rgb, clamp(-pc.color.a, 0.0, 1.0));
-    } else if (pc.color.a >= 1.9) {
-        outMatId = int(floor(pc.color.a + 0.5));
-        outObjPos = inPos;
-        mat3 normalMat = transpose(inverse(mat3(pc.model)));
-        outWorldNormal = normalize(normalMat * inNormal);
-        outColor = vec4(pc.color.rgb, 1.0);
-    } else {
-        outMatId = 0;
-        outObjPos = inPos;
-        mat3 normalMat = transpose(inverse(mat3(pc.model)));
-        outWorldNormal = normalize(normalMat * inNormal);
-        outColor = pc.color;
-    }
+    vec3 worldL = (ubo.lightDir.w > 0.5)
+        ? normalize(-wp.xyz)
+        : normalize(ubo.lightDir.xyz);
 
-    gl_Position = ubo.proj * ubo.view * worldPos;
+    outWorldPos = wp.xyz;
+    outWorldNormal = normalize(normalMat * inNormal);
+    outObjPos = inPos;
+    outUV = inUV;
+    outColor = pc.color;
+    outMatParams = pc.matParams;
+    outShadowCoord = ubo.lightSpaceVP * wp;
+    outObjLightDir = normalize(invModel * worldL);
+
+    gl_Position = ubo.proj * ubo.view * wp;
 }

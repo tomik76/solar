@@ -1,72 +1,26 @@
 #version 450
 
-layout(location = 0) in vec3 inPos;
-layout(location = 1) in vec3 inNormal;
-layout(location = 2) in vec2 inUV;
-layout(location = 3) in vec4 inTangent;
-
-struct GPULight {
-    vec4 posRadius;
-    vec4 colorIntensity;
-};
-
-layout(set = 0, binding = 0) uniform FrameUBO {
+layout(set = 0, binding = 0) uniform UBO {
     mat4 view;
     mat4 proj;
-    mat4 invProj;
-    mat4 viewProj;
-    mat4 lightViewProj;
-    mat4 reflectViewProj;
-    vec4 camPosTime;
-    vec4 screenParams;
-    vec4 moonDirIntensity;
-    vec4 moonColorFlash;
-    vec4 ambientFogDensity;
-    vec4 fogColorDarkness;
-    vec4 playerPosLamp;
-    vec4 pointShadowPosRad;
-    ivec4 counts;
-    GPULight lights[16];
+    mat4 lightSpaceVP;
+    vec4 lightDir;
+    vec4 fogColor;
+    vec4 params;
+    vec4 params2;
+    vec4 spotPos;
+    vec4 spotDir;
+    vec4 anomalyPos[4];
 } ubo;
 
-layout(push_constant) uniform ObjPC {
+layout(push_constant) uniform PushConstants {
     mat4 model;
-    vec4 baseColor;
-    vec4 emissiveLayer;
+    vec4 color;
     vec4 matParams;
-    vec4 extra; // x=pomScale, y=rimStrength, z=mode/weight, w=swayAmp
 } pc;
 
-vec3 applyClothSway(vec3 p, int flags, float t) {
-    float amp = pc.extra.w;
-    if (amp <= 0.0001) return p;
-
-    if ((flags & 1) != 0) {
-        float gSpd = clamp(pc.extra.z, 0.0, 1.0);
-        float shroud = pow(clamp(1.0 - (p.y - 0.15) / 1.35, 0.0, 1.0), 1.3);
-        float m = 0.15 + 0.85 * shroud;
-        p.x += sin(t * 2.8 + p.z * 3.8 + p.y * 2.6) * amp * m;
-        p.z += cos(t * 2.3 + p.x * 3.6 + p.y * 2.2) * amp * 0.75 * m - gSpd * amp * 1.1 * shroud;
-    } else if (pc.extra.z < -0.5) {
-        float ww = clamp(-pc.extra.z - 1.0, 0.0, 1.0);
-        float tip = clamp((p.y - 1.64) / 0.36, 0.0, 1.0);
-        tip *= tip;
-        p.x += sin(t * (3.4 + 2.4 * ww) + p.z * 6.5) * amp * (0.45 + 0.65 * ww) * tip;
-        p.z += (cos(t * 2.9 + p.x * 6.0) * 0.35 - ww * 0.95) * amp * tip;
-    } else {
-        float ww = clamp(pc.extra.z, 0.0, 1.0);
-        float hem = clamp(1.0 - p.y / 0.92, 0.0, 1.0);
-        hem *= hem;
-        p.x += sin(p.z * 6.0 + t * (3.2 + 3.0 * ww)) * amp * (0.45 + 0.85 * ww) * hem;
-        p.y += (0.5 + 0.5 * cos(p.x * 7.5 + p.z * 7.5 + t * 4.5)) * amp * 0.28 * hem;
-        p.z += (cos(p.x * 5.2 + t * 3.6) * 0.45 - ww * 1.15) * amp * hem;
-    }
-    return p;
-}
+layout(location = 0) in vec3 inPos;
 
 void main() {
-    int flags = int(pc.matParams.w + 0.5);
-    vec3 pos = applyClothSway(inPos, flags, ubo.camPosTime.w);
-    vec4 wp = pc.model * vec4(pos, 1.0);
-    gl_Position = ubo.lightViewProj * wp;
+    gl_Position = ubo.lightSpaceVP * pc.model * vec4(inPos, 1.0);
 }
