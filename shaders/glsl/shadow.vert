@@ -4,12 +4,14 @@ layout(set = 0, binding = 0) uniform UBO {
     mat4 view;
     mat4 proj;
     mat4 lightSpaceVP;
+    mat4 reflVP;
     vec4 lightDir;
     vec4 fogColor;
     vec4 params;
     vec4 params2;
     vec4 spotPos;
     vec4 spotDir;
+    vec4 reflClip;
     vec4 anomalyPos[4];
 } ubo;
 

@@ -195,11 +195,14 @@ inline void buildMipChain(std::vector<uint8_t>& buf, const std::vector<size_t>& 
                 g /= (4.0f * 255.0f);
                 b /= (4.0f * 255.0f);
                 a /= (4.0f * 255.0f);
-                if (renormalizeNormal) {
-                    glm::vec3 n = glm::normalize(glm::vec3(r * 2.0f - 1.0f, g * 2.0f - 1.0f, b * 2.0f - 1.0f));
+if (renormalizeNormal) {
+                    float nx = r * 2.0f - 1.0f;
+                    float ny = g * 2.0f - 1.0f;
+                    float nz = std::sqrt(std::max(0.0f, 1.0f - nx * nx - ny * ny));
+                    glm::vec3 n = glm::normalize(glm::vec3(nx, ny, nz));
                     r = n.x * 0.5f + 0.5f;
                     g = n.y * 0.5f + 0.5f;
-                    b = n.z * 0.5f + 0.5f;
+                    // b holds mip-averaged height unchanged for POM!
                 }
                 writePixel(buf, dstOff, x, y, dstW, { r, g, b }, a);
             }
@@ -221,7 +224,8 @@ inline void bakeNormalsFromHeight(std::vector<uint8_t>& nrmBuf, size_t nrmOff,
             float hD = heights[ym * N + x];
             float hU = heights[yp * N + x];
             glm::vec3 n = glm::normalize(glm::vec3((hL - hR) * strength, (hD - hU) * strength, 1.0f));
-            writePixel(nrmBuf, nrmOff, x, y, N, n * 0.5f + 0.5f, rough[y * N + x]);
+            // Pack (nx, ny, HEIGHT, ROUGHNESS) for true Parallax Occlusion Mapping with zero extra bindings!
+            writePixel(nrmBuf, nrmOff, x, y, N, { n.x * 0.5f + 0.5f, n.y * 0.5f + 0.5f, clamp01(heights[y * N + x]) }, rough[y * N + x]);
         }
     }
 }
@@ -521,16 +525,17 @@ inline TextureArrayPack generateProceduralTexturePack() {
                     rgb = mix3({ 0.42f, 0.20f, 0.11f }, { 0.72f, 0.36f, 0.18f }, base * 0.65f + streak * 0.35f);
                     rgb *= 0.86f + 0.24f * gravel;
                     r = 0.92f; bumpStrength = 2.4f;
-                } else if (layer == 17) { // Europa Fractured Glacial Ice
+} else if (layer == 17) { // Europa Crisp Glacial Blue-White Ice & Fine Salt Fractures
                     float base = tileFbm2(u, v, 6, 353u, 4);
-                    float s1 = std::pow(std::abs(std::sin((u * 3.0f + v * 2.0f + base * 0.8f) * glm::pi<float>())), 12.0f);
-                    float s2 = std::pow(std::abs(std::sin((u * -2.0f + v * 4.0f - base * 0.6f) * glm::pi<float>())), 14.0f);
-                    float streak = clamp01(s1 + s2);
-                    float frost = tileNoise2(u, v, 48, 359u);
-                    h = base * 0.55f + frost * 0.25f - streak * 0.35f;
-                    rgb = mix3({ 0.68f, 0.80f, 0.90f }, { 0.90f, 0.95f, 0.99f }, base);
-                    rgb = mix3(rgb, { 0.48f, 0.34f, 0.26f }, streak * 0.65f);
-                    r = mixf(0.24f, 0.68f, streak); bumpStrength = 2.4f;
+                    float warp = (tileFbm2(u, v, 4, 357u, 2) - 0.5f) * 0.45f;
+                    float s1 = std::pow(std::abs(std::sin((u * 2.0f + v * 3.0f + warp) * glm::pi<float>())), 28.0f);
+                    float s2 = std::pow(std::abs(std::sin((u * -3.0f + v * 2.0f - warp * 0.8f) * glm::pi<float>())), 32.0f);
+                    float streak = clamp01(s1 * 0.8f + s2 * 0.7f);
+                    float frost = tileNoise2(u, v, 64, 359u);
+                    h = base * 0.55f + frost * 0.25f - streak * 0.30f;
+                    rgb = mix3({ 0.72f, 0.84f, 0.94f }, { 0.92f, 0.96f, 1.0f }, base * 0.7f + frost * 0.3f);
+                    rgb = mix3(rgb, { 0.54f, 0.46f, 0.44f }, streak * 0.42f);
+                    r = mixf(0.28f, 0.74f, streak); bumpStrength = 2.0f;
                 } else if (layer == 18) { // Io Sulfur Crust & Basalt
                     float base = tileFbm2(u, v, 4, 367u, 4);
                     float rust = smoothstep(0.46f, 0.74f, tileFbm2(u, v, 8, 373u, 3));
@@ -539,13 +544,14 @@ inline TextureArrayPack generateProceduralTexturePack() {
                     rgb = mix3({ 0.74f, 0.62f, 0.20f }, { 0.58f, 0.30f, 0.12f }, rust);
                     rgb *= 0.80f + 0.32f * h;
                     r = 0.88f; bumpStrength = 2.6f;
-                } else if (layer == 19) { // Titan Wet Hydrocarbon Silt & Water-Ice Cobbles
+                } else if (layer == 19) { // Titan Fine Dark Hydrocarbon Silt & Subtle Water-Ice Gravel
                     float base = tileFbm2(u, v, 6, 383u, 4);
-                    float peb = smoothstep(0.68f, 0.88f, tileNoise2(u, v, 48, 389u));
-                    h = base * 0.65f + peb * 0.35f;
-                    rgb = mix3({ 0.22f, 0.14f, 0.08f }, { 0.44f, 0.29f, 0.16f }, base);
-                    rgb = mix3(rgb, { 0.60f, 0.50f, 0.40f }, peb * 0.55f);
-                    r = mixf(0.50f, 0.34f, 1.0f - peb); bumpStrength = 2.2f;
+                    float silt = tileFbm2(u, v, 24, 387u, 3);
+                    float gravel = tileNoise2(u, v, 96, 389u);
+                    h = base * 0.50f + silt * 0.35f + gravel * 0.15f;
+                    rgb = mix3({ 0.14f, 0.09f, 0.055f }, { 0.34f, 0.23f, 0.13f }, base * 0.6f + silt * 0.4f);
+                    rgb *= 0.88f + 0.22f * gravel;
+                    r = 0.88f; bumpStrength = 1.8f;
                 } else if (layer == 20) { // Pluto Sputnik Planitia Irregular Voronoi Nitrogen Convection Cells!
                     float cellId = 0.0f;
                     float warpU = u + (tileFbm2(u, v, 3, 401u, 2) - 0.5f) * 0.10f;

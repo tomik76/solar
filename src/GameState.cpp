@@ -349,20 +349,18 @@ float GameState::sampleTerrainHeight(float x, float z, int bodyIdx) const {
         return n * (0.28f + 0.72f * spawnFlat) + geyserCrater + rimT * rimT * (13.0f * std::abs(fbm2(x * 0.035f, z * 0.035f, 117.0f)) + 5.0f);
     }
 
-    // --- 10: TITAN (Dry Solid Shoreline z >= +2, Kraken Mare Hydrocarbon Basin z < -3!) ---
+    // --- 10: TITAN (Natural gently sloping dry hydrocarbon beach into Kraken Mare!) ---
     if (bodyIdx == 10) {
-        float n = fbm2(x * 0.024f, z * 0.024f, seed) * 2.4f + fbm2(x * 0.07f, z * 0.07f, seed + 12.0f) * 0.75f;
-        // Guaranteed dry coastal bluff at z > +2 (landing zone z = +16 sits solidly at +2.0..+3.5m!)
-        float shoreSlope = smoothstepf(3.0f, -14.0f, z + std::sin(x * 0.08f) * 3.5f);
-        float baseH = 2.6f * (1.0f - shoreSlope) - 4.2f * shoreSlope;
-        // Offshore rocky hydrocarbon island at (-14, -18)
+        float n = fbm2(x * 0.026f, z * 0.026f, seed) * 2.2f + fbm2(x * 0.075f, z * 0.075f, seed + 12.0f) * 0.65f;
+        float coastLine = z + std::sin(x * 0.09f) * 4.5f + std::cos(x * 0.045f) * 3.0f;
+        float shoreSlope = smoothstepf(9.0f, -15.0f, coastLine);
+        float baseH = 2.5f * (1.0f - shoreSlope) - 4.4f * shoreSlope;
         float islandD = glm::length(glm::vec2(x + 14.0f, z + 18.0f));
-        float island = std::exp(-islandD * islandD / 44.0f) * 4.4f;
-        float dryN = n * (0.35f + 0.65f * spawnFlat);
-        // Prevent random noise from dipping the dry deployment shelf below water level!
-        float h = baseH + dryN + island;
-        if (z > 2.5f) h = std::max(h, 0.95f);
-        return h;
+        float island = std::exp(-islandD * islandD / 44.0f) * 4.2f;
+        float h = baseH + n * (0.40f + 0.60f * spawnFlat) + island;
+        // Soft smooth blend keeping landing zone (z > 10) dry without any sharp curb wall!
+        float safeDry = smoothstepf(3.0f, 11.0f, z);
+        return glm::mix(h, std::max(h, 1.35f), safeDry);
     }
 
     // --- 13: PLUTO (Mirror-Flat Sputnik Planitia Nitrogen Ice + Towering Norgay Montes Peaks!) ---
